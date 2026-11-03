@@ -67,8 +67,16 @@ class _SignupFormState extends ConsumerState<SignupForm> {
           BirthdayField(
             controller: loginNotifier.birthdayController,
             onPicked: (date) => loginNotifier.birthDate = date,
-            validator: (val) =>
-                (val ?? '').trim().isEmpty ? 'Birthday is required' : null,
+            validator: (val) {
+              if ((val ?? '').trim().isEmpty) return 'Birthday is required';
+              final birth = loginNotifier.birthDate;
+              if (birth != null &&
+                  LoginNotifier.ageOn(birth, DateTime.now()) <
+                      BirthdayField.minimumAge) {
+                return 'You must be at least 18 years old to use Achievia';
+              }
+              return null;
+            },
           ),
           const SizedBox(height: 10),
 
@@ -94,10 +102,10 @@ class _SignupFormState extends ConsumerState<SignupForm> {
           const SizedBox(height: 10),
 
           ReusableField(
-            hintText: 'Full Address',
+            hintText: 'Barangay, City/Municipality, Province',
             controller: loginNotifier.addressController,
             validator: (val) =>
-                validate('Full Address', val, loginNotifier.addressController),
+                validate('Address', val, loginNotifier.addressController),
           ),
           const SizedBox(height: 10),
 

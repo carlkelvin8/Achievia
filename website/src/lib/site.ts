@@ -6,6 +6,8 @@ export const SITE = {
   url: "https://achievia.app", // TODO: replace with your real domain
   // TODO: replace with the real support / privacy contact address before publishing
   contactEmail: "support@achievia.app",
+  // The address the app's Privacy Policy names for privacy and deletion requests.
+  privacyEmail: "achieviaph@gmail.com",
   // TODO: replace with the Google Play listing URL once published
   playStoreUrl: "https://play.google.com/store/search?q=achievia&c=apps",
   lastUpdated: "October 16, 2026",

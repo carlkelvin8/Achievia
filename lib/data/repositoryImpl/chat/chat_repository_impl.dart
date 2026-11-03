@@ -4,6 +4,7 @@ import 'package:achievia/data/data_source/chat/chat_remote_datasource.dart';
 import 'package:achievia/domain/entities/api/chat/chat_conversation_entity.dart';
 import 'package:achievia/domain/entities/api/chat/chat_message_entity.dart';
 import 'package:achievia/domain/entities/api/chat/chat_person_entity.dart';
+import 'package:achievia/domain/entities/api/chat/chat_report_reason.dart';
 import 'package:achievia/domain/entities/api/chat/chat_typing_event_entity.dart';
 import 'package:achievia/domain/repository/chat/chat_repository.dart';
 import 'package:injectable/injectable.dart';
@@ -76,5 +77,30 @@ class ChatRepositoryImpl implements ChatRepository {
     String conversationId,
   ) {
     return datasource.subscribeToTypingIndicators(conversationId);
+  }
+
+  @override
+  Future<bool> isOtherPersonBlocked(String conversationId) {
+    return datasource.isOtherPersonBlocked(conversationId);
+  }
+
+  @override
+  Future<void> setOtherPersonBlocked(String conversationId, bool blocked) {
+    return datasource.setOtherPersonBlocked(conversationId, blocked);
+  }
+
+  @override
+  Future<void> reportChat(
+    String conversationId,
+    ChatReportReason reason, {
+    String? details,
+    String? messageId,
+  }) {
+    return datasource.reportChat(
+      conversationId,
+      reason,
+      details: details,
+      messageId: messageId,
+    );
   }
 }

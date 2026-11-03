@@ -33,6 +33,7 @@ export default function Footer() {
             <h3 className="mono-label">Support</h3>
             <ul>
               <li><Link href="/privacy">Privacy Policy</Link></li>
+              <li><Link href="/delete-account">Delete your account</Link></li>
               <li><a href={`mailto:${SITE.contactEmail}`}>{SITE.contactEmail}</a></li>
             </ul>
           </nav>

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:achievia/domain/entities/api/chat/chat_conversation_entity.dart';
 import 'package:achievia/domain/entities/api/chat/chat_message_entity.dart';
 import 'package:achievia/domain/entities/api/chat/chat_person_entity.dart';
+import 'package:achievia/domain/entities/api/chat/chat_report_reason.dart';
 import 'package:achievia/domain/entities/api/chat/chat_typing_event_entity.dart';
 
 abstract class ChatRepository {
@@ -17,4 +18,12 @@ abstract class ChatRepository {
   Stream<ChatTypingEventEntity> subscribeToTypingIndicators(
     String conversationId,
   );
+  Future<bool> isOtherPersonBlocked(String conversationId);
+  Future<void> setOtherPersonBlocked(String conversationId, bool blocked);
+  Future<void> reportChat(
+    String conversationId,
+    ChatReportReason reason, {
+    String? details,
+    String? messageId,
+  });
 }

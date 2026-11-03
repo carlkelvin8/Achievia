@@ -34,6 +34,9 @@ class BirthdayField extends StatelessWidget {
     'December',
   ];
 
+  /// Achievia is for adults: younger birthdays cannot be picked.
+  static const minimumAge = 18;
+
   /// "January 15, 2000".
   static String format(DateTime d) =>
       '${_months[d.month - 1]} ${d.day}, ${d.year}';
@@ -47,7 +50,7 @@ class BirthdayField extends StatelessWidget {
       confirmText: 'Confirm',
       initialDate: DateTime(now.year - 20, now.month, now.day),
       firstDate: DateTime(1900),
-      lastDate: DateTime(now.year, now.month, now.day),
+      lastDate: DateTime(now.year - minimumAge, now.month, now.day),
       initialEntryMode: DatePickerEntryMode.calendar,
     );
     if (picked == null) return;

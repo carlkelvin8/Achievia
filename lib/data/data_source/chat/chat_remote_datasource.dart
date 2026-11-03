@@ -4,6 +4,7 @@ import 'package:achievia/data/models/chat/chat_conversation_dto.dart';
 import 'package:achievia/data/models/chat/chat_message_dto.dart';
 import 'package:achievia/data/models/chat/chat_person_dto.dart';
 import 'package:achievia/domain/entities/api/chat/chat_person_entity.dart';
+import 'package:achievia/domain/entities/api/chat/chat_report_reason.dart';
 import 'package:achievia/domain/entities/api/chat/chat_typing_event_entity.dart';
 import 'package:injectable/injectable.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -20,6 +21,14 @@ abstract class ChatDataSource {
   Stream<ChatTypingEventEntity> subscribeToTypingIndicators(
     String conversationId,
   );
+  Future<bool> isOtherPersonBlocked(String conversationId);
+  Future<void> setOtherPersonBlocked(String conversationId, bool blocked);
+  Future<void> reportChat(
+    String conversationId,
+    ChatReportReason reason, {
+    String? details,
+    String? messageId,
+  });
 }
 
 @LazySingleton(as: ChatDataSource)
@@ -330,6 +339,44 @@ class ChatRemoteDatasource implements ChatDataSource {
     };
 
     return controller.stream;
+  }
+
+  @override
+  Future<bool> isOtherPersonBlocked(String conversationId) async {
+    final result = await _supabase.rpc<dynamic>(
+      'get_chat_block_state',
+      params: {'p_conversation_id': conversationId},
+    );
+    return result == true;
+  }
+
+  @override
+  Future<void> setOtherPersonBlocked(
+    String conversationId,
+    bool blocked,
+  ) async {
+    await _supabase.rpc<dynamic>(
+      'set_chat_block',
+      params: {'p_conversation_id': conversationId, 'p_blocked': blocked},
+    );
+  }
+
+  @override
+  Future<void> reportChat(
+    String conversationId,
+    ChatReportReason reason, {
+    String? details,
+    String? messageId,
+  }) async {
+    await _supabase.rpc<dynamic>(
+      'report_chat',
+      params: {
+        'p_conversation_id': conversationId,
+        'p_reason': reason.code,
+        'p_details': details,
+        'p_message_id': messageId,
+      },
+    );
   }
 
   String _currentAuthUserId() {

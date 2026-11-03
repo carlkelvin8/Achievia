@@ -50,6 +50,29 @@ void main() {
     expect(controller.text, 'October 15, 2006');
   });
 
+  testWidgets('the calendar stops at the 18th birthday', (t) async {
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: BirthdayField(
+            controller: controller,
+            today: DateTime(2026, 10, 14),
+            onPicked: (_) {},
+          ),
+        ),
+      ),
+    );
+
+    await t.tap(find.byKey(const ValueKey('birthday-field')));
+    await t.pumpAndSettle();
+
+    final picker = t.widget<DatePickerDialog>(find.byType(DatePickerDialog));
+    expect(picker.lastDate, DateTime(2008, 10, 14));
+    expect(LoginNotifier.ageOn(picker.lastDate, DateTime(2026, 10, 14)), 18);
+  });
+
   testWidgets('cancel leaves the field empty', (t) async {
     final controller = TextEditingController();
     addTearDown(controller.dispose);

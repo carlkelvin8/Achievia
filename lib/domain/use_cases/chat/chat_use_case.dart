@@ -4,6 +4,7 @@ import 'package:achievia/data/repositoryImpl/chat/chat_repository_impl.dart';
 import 'package:achievia/domain/entities/api/chat/chat_conversation_entity.dart';
 import 'package:achievia/domain/entities/api/chat/chat_message_entity.dart';
 import 'package:achievia/domain/entities/api/chat/chat_person_entity.dart';
+import 'package:achievia/domain/entities/api/chat/chat_report_reason.dart';
 import 'package:achievia/domain/entities/api/chat/chat_typing_event_entity.dart';
 import 'package:injectable/injectable.dart';
 
@@ -57,5 +58,30 @@ class ChatUseCase {
     String conversationId,
   ) {
     return repository.subscribeToTypingIndicators(conversationId);
+  }
+
+  Future<bool> isOtherPersonBlocked(String conversationId) async {
+    return await repository.isOtherPersonBlocked(conversationId);
+  }
+
+  Future<void> setOtherPersonBlocked(
+    String conversationId,
+    bool blocked,
+  ) async {
+    await repository.setOtherPersonBlocked(conversationId, blocked);
+  }
+
+  Future<void> reportChat(
+    String conversationId,
+    ChatReportReason reason, {
+    String? details,
+    String? messageId,
+  }) async {
+    await repository.reportChat(
+      conversationId,
+      reason,
+      details: details,
+      messageId: messageId,
+    );
   }
 }

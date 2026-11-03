@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:achievia/presentation/widgets/appbar/custom_app_bar.dart';
+import 'package:achievia/presentation/widgets/settings/delete_account_settings_section.dart';
 import 'package:achievia/presentation/widgets/settings/navigation_settings_section.dart';
 import 'package:achievia/presentation/widgets/settings/answer_feedback_settings_section.dart';
 import 'package:achievia/presentation/widgets/settings/theme_settings_section.dart';
@@ -74,6 +75,9 @@ class SettingsScreen extends ConsumerWidget {
 
             // Logout Settings
             LogoutSettingsSection(),
+
+            // Permanently delete the account
+            DeleteAccountSettingsSection(),
 
             SizedBox(height: 20),
           ],

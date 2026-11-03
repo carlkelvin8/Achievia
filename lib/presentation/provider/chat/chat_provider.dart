@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:achievia/domain/entities/api/chat/chat_conversation_entity.dart';
 import 'package:achievia/domain/entities/api/chat/chat_message_entity.dart';
 import 'package:achievia/domain/entities/api/chat/chat_person_entity.dart';
+import 'package:achievia/domain/entities/api/chat/chat_report_reason.dart';
 import 'package:achievia/domain/use_cases/chat/chat_use_case.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -30,6 +31,9 @@ final chatPeopleSearchProvider = FutureProvider.autoDispose
 
 bool isChatPeopleAutocompleteActive(String query) => query.trim().length >= 2;
 
+/// Worded so it does not say who blocked whom.
+const chatBlockedMessage = 'This message could not be delivered.';
+
 class ChatThreadState {
   final bool isLoading;
   final bool isSending;
@@ -37,12 +41,16 @@ class ChatThreadState {
   final List<ChatMessageEntity> messages;
   final Set<String> typingProfileIds;
 
+  /// The current user blocked the other person in this direct chat.
+  final bool isBlockedByMe;
+
   const ChatThreadState({
     this.isLoading = false,
     this.isSending = false,
     this.errorMessage,
     this.messages = const [],
     this.typingProfileIds = const {},
+    this.isBlockedByMe = false,
   });
 
   bool get isAnyoneTyping => typingProfileIds.isNotEmpty;
@@ -53,6 +61,7 @@ class ChatThreadState {
     Object? errorMessage = _unchanged,
     List<ChatMessageEntity>? messages,
     Set<String>? typingProfileIds,
+    bool? isBlockedByMe,
   }) {
     return ChatThreadState(
       isLoading: isLoading ?? this.isLoading,
@@ -62,6 +71,7 @@ class ChatThreadState {
           : errorMessage as String?,
       messages: messages ?? this.messages,
       typingProfileIds: typingProfileIds ?? this.typingProfileIds,
+      isBlockedByMe: isBlockedByMe ?? this.isBlockedByMe,
     );
   }
 
@@ -133,6 +143,7 @@ class ChatThreadNotifier extends Notifier<ChatThreadState> {
     });
 
     Future<void>.microtask(load);
+    Future<void>.microtask(_loadBlockState);
     _subscribe();
     _subscribeToTyping();
 
@@ -170,6 +181,63 @@ class ChatThreadNotifier extends Notifier<ChatThreadState> {
         isLoading: false,
         errorMessage: userFacingError(error),
       );
+    }
+  }
+
+  /// A failure here must not break the chat: the server still enforces a block
+  /// when a message is sent.
+  Future<void> _loadBlockState() async {
+    try {
+      final blocked = await ref
+          .read(chatUseCaseProvider)
+          .isOtherPersonBlocked(conversationId);
+      if (_isDisposed) return;
+      state = state.copyWith(isBlockedByMe: blocked);
+    } catch (error) {
+      debugPrint('Chat block state was not loaded: ${error.runtimeType}');
+    }
+  }
+
+  /// Returns false, with an error on the screen, when the change failed.
+  Future<bool> setBlocked(bool blocked) async {
+    try {
+      await ref
+          .read(chatUseCaseProvider)
+          .setOtherPersonBlocked(conversationId, blocked);
+      if (_isDisposed) return true;
+      if (blocked) composerController.clear();
+      state = state.copyWith(isBlockedByMe: blocked, errorMessage: null);
+      ref.invalidate(chatConversationsProvider);
+      return true;
+    } catch (error) {
+      if (!_isDisposed) {
+        state = state.copyWith(errorMessage: userFacingError(error));
+      }
+      return false;
+    }
+  }
+
+  /// Returns false, with an error on the screen, when the report failed.
+  Future<bool> report(
+    ChatReportReason reason, {
+    String? details,
+    String? messageId,
+  }) async {
+    try {
+      await ref
+          .read(chatUseCaseProvider)
+          .reportChat(
+            conversationId,
+            reason,
+            details: details,
+            messageId: messageId,
+          );
+      return true;
+    } catch (error) {
+      if (!_isDisposed) {
+        state = state.copyWith(errorMessage: userFacingError(error));
+      }
+      return false;
     }
   }
 
@@ -301,7 +369,9 @@ class ChatThreadNotifier extends Notifier<ChatThreadState> {
       }
       state = state.copyWith(
         isSending: false,
-        errorMessage: userFacingError(error),
+        errorMessage: error.toString().contains('chat_blocked')
+            ? chatBlockedMessage
+            : userFacingError(error),
       );
     }
   }
