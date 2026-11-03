@@ -29,6 +29,16 @@ class InlineHtml {
     r'<\s*(/)?\s*([a-zA-Z][a-zA-Z0-9]*)\b[^>]*?(/)?\s*>',
   );
 
+  static final _paragraphBreak = RegExp(
+    r'\s*<\s*/\s*p\s*>\s*<\s*p\b[^>]*>\s*',
+    caseSensitive: false,
+  );
+
+  /// Consecutive `<p>` blocks from the admin editor become line breaks, and
+  /// the spaces around them are not shown.
+  static String _breakParagraphs(String html) =>
+      html.trim().replaceAll(_paragraphBreak, '<br>');
+
   static const _named = {
     'amp': '&',
     'lt': '<',
@@ -132,23 +142,21 @@ class InlineHtml {
 
   /// The visible text with every tag removed (for search and semantics).
   static String plain(String html) {
-    final withBreaks = html.replaceAll(
-      RegExp(r'<\s*br\s*/?\s*>', caseSensitive: false),
-      '\n',
-    );
+    final withBreaks = _breakParagraphs(
+      html,
+    ).replaceAll(RegExp(r'<\s*br\s*/?\s*>', caseSensitive: false), '\n');
     return decodeEntities(withBreaks.replaceAll(_tag, '')).trim();
   }
 
   /// Rich text for [html], on top of [base].
   ///
-  /// With [selectable] true no widgets are emitted (selectable text cannot
-  /// hold them), so sub / sup fall back to plain text.
+  /// Sub / sup are widgets, so the result cannot go in a SelectableText; use
+  /// a SelectionArea to make it selectable.
   /// With [ignoreBold] `<strong>` / `<b>` keep the regular weight (study
   /// content: questions, choices, rationales).
   static TextSpan span(
     String html,
     TextStyle? base, {
-    bool selectable = false,
     bool ignoreBold = false,
   }) {
     var italic = 0, bold = 0, underline = 0, sub = 0, sup = 0;
@@ -173,7 +181,7 @@ class InlineHtml {
     void add(String text) {
       if (text.isEmpty) return;
       final decoded = decodeEntities(text);
-      if (!selectable && (sub > 0 || sup > 0)) {
+      if (sub > 0 || sup > 0) {
         children.add(
           WidgetSpan(
             alignment: PlaceholderAlignment.baseline,
@@ -193,9 +201,10 @@ class InlineHtml {
       }
     }
 
+    final source = _breakParagraphs(html);
     var last = 0;
-    for (final m in _tag.allMatches(html)) {
-      add(html.substring(last, m.start));
+    for (final m in _tag.allMatches(source)) {
+      add(source.substring(last, m.start));
       last = m.end;
       final closing = m.group(1) != null;
       final name = m.group(2)!.toLowerCase();
@@ -217,7 +226,7 @@ class InlineHtml {
           add('\n');
       }
     }
-    add(html.substring(last));
+    add(source.substring(last));
     return TextSpan(style: base, children: children);
   }
 }

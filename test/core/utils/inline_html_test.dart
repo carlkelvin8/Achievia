@@ -53,6 +53,34 @@ void main() {
     expect(InlineHtml.plain('<i>a</i><br/>b'), 'a\nb');
   });
 
+  test('paragraphs from the admin editor go on separate lines', () {
+    expect(
+      InlineHtml.plain('<p>Short form </p> <p><em>Italic</em> text</p>'),
+      'Short form\nItalic text',
+    );
+    expect(InlineHtml.plain('<p>One</p>\n\n<P class="x">Two</P>'), 'One\nTwo');
+    expect(InlineHtml.plain('<p>Only one</p>'), 'Only one');
+    expect(
+      leaves(
+        InlineHtml.span('<p>Short form </p> <p>Next</p>', null),
+      ).map((s) => s.text).join(),
+      'Short form\nNext',
+    );
+  });
+
+  test('the stored editor format keeps its lines and shows no tags', () {
+    const stored =
+        '<p>Short form </p><br><br><p><em>Italic</em> '
+        'superscript<sub>2</sub> subscript<sub>2</sub></p>';
+
+    expect(
+      InlineHtml.plain(stored),
+      'Short form \n\nItalic superscript2 subscript2',
+    );
+    final span = InlineHtml.span(stored, null);
+    expect(span.children!.whereType<WidgetSpan>(), hasLength(2));
+  });
+
   testWidgets('abbreviation rows render <em> without showing the tag', (
     tester,
   ) async {

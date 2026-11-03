@@ -110,107 +110,109 @@ class SupplementalDetailScreen extends StatelessWidget {
             context,
           ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)
         : Theme.of(context).textTheme.headlineSmall;
-    final titleWidget = SelectableText.rich(
-      InlineHtml.span(title, titleStyle, selectable: true),
+    final titleWidget = InlineHtmlText(
+      title,
+      style: titleStyle,
       textAlign: isMnemonic ? TextAlign.center : TextAlign.start,
     );
     final bodyStyle = Theme.of(context).textTheme.bodyLarge;
-    final descriptionWidget = SelectableText.rich(
-      InlineHtml.span(content, bodyStyle, selectable: true),
+    final descriptionWidget = InlineHtmlText(
+      content,
+      style: bodyStyle,
       textAlign: isMnemonic ? TextAlign.justify : TextAlign.start,
     );
 
     return Scaffold(
       appBar: AppBar(title: Text(isMnemonic ? 'Mnemonic' : 'Supplemental')),
       body: SafeArea(
-        child: ListView(
-          padding: EdgeInsets.fromLTRB(20, isMnemonic ? 8 : 20, 20, 20),
-          children: [
-            if (!isMnemonic) ...[
-              titleWidget,
-              const SizedBox(height: 20),
-              if (content.trim().isNotEmpty) ...[
-                descriptionWidget,
+        // SelectableText cannot hold the widgets that draw sub / superscripts.
+        child: SelectionArea(
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(20, isMnemonic ? 8 : 20, 20, 20),
+            children: [
+              if (!isMnemonic) ...[
+                titleWidget,
                 const SizedBox(height: 20),
-              ],
-              if (description.trim().isNotEmpty) ...[
-                SelectableText.rich(
-                  InlineHtml.span(
+                if (content.trim().isNotEmpty) ...[
+                  descriptionWidget,
+                  const SizedBox(height: 20),
+                ],
+                if (description.trim().isNotEmpty) ...[
+                  InlineHtmlText(
                     description,
-                    Theme.of(context).textTheme.bodyMedium,
-                    selectable: true,
+                    style: Theme.of(context).textTheme.bodyMedium,
                   ),
-                ),
-                const SizedBox(height: 20),
+                  const SizedBox(height: 20),
+                ],
               ],
-            ],
-            if (showsImageInline) ...[
-              InteractiveViewer(
-                maxScale: 5,
-                alignment: isMnemonic ? Alignment.center : null,
-                child: Image.network(
-                  image,
-                  alignment: Alignment.center,
-                  // Keep the space reserved and show progress while the
-                  // picture downloads, then fade it in; a cached picture
-                  // appears at once (no placeholder frame).
-                  loadingBuilder: (context, child, progress) {
-                    if (progress == null) return child;
-                    final total = progress.expectedTotalBytes;
-                    return SizedBox(
-                      key: const ValueKey('supplemental-image-loading'),
-                      height: 220,
-                      child: Center(
-                        child: CircularProgressIndicator(
-                          value: total == null
-                              ? null
-                              : progress.cumulativeBytesLoaded / total,
+              if (showsImageInline) ...[
+                InteractiveViewer(
+                  maxScale: 5,
+                  alignment: isMnemonic ? Alignment.center : null,
+                  child: Image.network(
+                    image,
+                    alignment: Alignment.center,
+                    // Keep the space reserved and show progress while the
+                    // picture downloads, then fade it in; a cached picture
+                    // appears at once (no placeholder frame).
+                    loadingBuilder: (context, child, progress) {
+                      if (progress == null) return child;
+                      final total = progress.expectedTotalBytes;
+                      return SizedBox(
+                        key: const ValueKey('supplemental-image-loading'),
+                        height: 220,
+                        child: Center(
+                          child: CircularProgressIndicator(
+                            value: total == null
+                                ? null
+                                : progress.cumulativeBytesLoaded / total,
+                          ),
                         ),
+                      );
+                    },
+                    frameBuilder: (context, child, frame, sync) {
+                      if (sync) return child;
+                      return AnimatedOpacity(
+                        opacity: frame == null ? 0 : 1,
+                        duration: const Duration(milliseconds: 150),
+                        child: child,
+                      );
+                    },
+                    errorBuilder: (_, error, stackTrace) => Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(
+                        showOpenFile
+                            ? 'Image preview unavailable. Use Open file to view the attachment.'
+                            : 'Image preview unavailable. Please try again.',
                       ),
-                    );
-                  },
-                  frameBuilder: (context, child, frame, sync) {
-                    if (sync) return child;
-                    return AnimatedOpacity(
-                      opacity: frame == null ? 0 : 1,
-                      duration: const Duration(milliseconds: 150),
-                      child: child,
-                    );
-                  },
-                  errorBuilder: (_, error, stackTrace) => Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Text(
-                      showOpenFile
-                          ? 'Image preview unavailable. Use Open file to view the attachment.'
-                          : 'Image preview unavailable. Please try again.',
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 20),
-            ],
-            if (isMnemonic) ...[
-              titleWidget,
-              if (content.trim().isNotEmpty) ...[
                 const SizedBox(height: 20),
-                descriptionWidget,
               ],
-              if (showOpenFile) const SizedBox(height: 20),
+              if (isMnemonic) ...[
+                titleWidget,
+                if (content.trim().isNotEmpty) ...[
+                  const SizedBox(height: 20),
+                  descriptionWidget,
+                ],
+                if (showOpenFile) const SizedBox(height: 20),
+              ],
+              if (showOpenFile)
+                FilledButton.icon(
+                  onPressed: () => _openFile(context, attachment),
+                  icon: const Icon(Icons.open_in_new),
+                  label: const Text('Open file'),
+                ),
+              if (content.trim().isEmpty &&
+                  description.trim().isEmpty &&
+                  !showsImageInline &&
+                  attachment.isEmpty)
+                const Text(
+                  'No additional content is available for this supplemental yet.',
+                ),
             ],
-            if (showOpenFile)
-              FilledButton.icon(
-                onPressed: () => _openFile(context, attachment),
-                icon: const Icon(Icons.open_in_new),
-                label: const Text('Open file'),
-              ),
-            if (content.trim().isEmpty &&
-                description.trim().isEmpty &&
-                !showsImageInline &&
-                attachment.isEmpty)
-              const Text(
-                'No additional content is available for this supplemental yet.',
-              ),
-          ],
+          ),
         ),
       ),
     );
