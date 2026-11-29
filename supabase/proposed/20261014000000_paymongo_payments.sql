@@ -1,4 +1,5 @@
--- PROPOSED PATCH - NOT APPLIED, deliberately kept out of supabase/migrations.
+-- Historical design copy. The deployable, versioned migration is
+-- supabase/migrations/20261129000000_paymongo_payments.sql.
 --
 -- PayMongo payments for Achievia: one-time, time-limited subscriptions
 -- (1 / 3 / 6 / 12 months, no automatic renewal) and a separate lifetime
@@ -326,6 +327,14 @@ begin
     where id = v_order.id;
 
     if v_order.kind = 'subscription' then
+      -- A row lock on user_subscriptions is insufficient for the first-ever
+      -- purchase because there is no row to lock yet. Serialize all subscription
+      -- grants for this user before reading/upserting the expiry so concurrent
+      -- first payments cannot overwrite one another.
+      perform pg_advisory_xact_lock(
+        hashtextextended('subscription:' || v_order.user_id::text, 0)
+      );
+
       select expires_at into v_current
       from public.user_subscriptions
       where user_id = v_order.user_id

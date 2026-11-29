@@ -1,12 +1,14 @@
 # PayMongo payments - setup and test plan
 
-Nothing here is deployed. All files are local and uncommitted for review.
+The payment SQL is now a versioned migration. Applying it to a hosted Supabase
+project, deploying Edge Functions, setting secrets, and registering webhooks are
+still separate release steps; hosted deployment status has not been verified.
 
 ## What was built
 
 | Piece | File |
 |---|---|
-| Database (prices, orders, ledger, grants, entitlements, RPCs) | `supabase/proposed/20261014000000_paymongo_payments.sql` |
+| Database (prices, orders, ledger, grants, entitlements, RPCs) | `supabase/migrations/20261129000000_paymongo_payments.sql` |
 | Rollback (keeps payment data) | `supabase/reconciliation/rollback_paymongo_payments_20261014.sql` |
 | Create checkout (Edge Function) | `supabase/functions/create-checkout/index.ts` |
 | Webhook (Edge Function) | `supabase/functions/paymongo-webhook/index.ts` |
@@ -52,11 +54,13 @@ is a configuration error and the functions refuse to run.
 
 Optional: `PAYMENT_SUCCESS_URL`, `PAYMENT_CANCEL_URL` (default
 `achievia://callback?payment=success|cancelled`; `&order=<id>` is appended),
-`PAYMONGO_WEBHOOK_TOLERANCE_SECONDS` (default 86400, `0` disables).
+`PAYMONGO_WEBHOOK_TOLERANCE_SECONDS` (default 300; allowed 60–3600).
 
 ## Deploy order
 
-1. Apply `20261014000000_paymongo_payments.sql` (staging first).
+1. Apply the pending migrations to staging, including
+   `20261129000000_paymongo_payments.sql`, and verify the billing RPCs before
+   applying the migration to production.
 2. `supabase functions deploy create-checkout`
 3. `supabase functions deploy paymongo-webhook --no-verify-jwt`
    (PayMongo does not send a Supabase JWT.)
@@ -66,7 +70,7 @@ Optional: `PAYMENT_SUCCESS_URL`, `PAYMENT_CANCEL_URL` (default
    secret into `PAYMONGO_WEBHOOK_SECRET_TEST`.
 5. Ship the app build that contains the Subscription screen.
 
-## Facts verified against the PayMongo docs (2026-10-12)
+## PayMongo API behavior
 
 * Checkout Session: `POST /v2/checkout_sessions`, Basic auth (secret key as
   username, empty password); `line_items`, `payment_method_types`,
@@ -77,30 +81,32 @@ Optional: `PAYMENT_SUCCESS_URL`, `PAYMENT_CANCEL_URL` (default
   and `li` for live events. Event `checkout_session.payment.paid` for a paid
   session; `payment.failed` for a failed attempt. 2xx within 30 s; retried up
   to 12 times with exponential backoff.
+* Amounts use the smallest currency unit: PHP 1.00 is sent as `100`, so stored
+  integer centavos and outgoing checkout amounts use the same unit.
+* The paid Checkout Session webhook contains the full session and payment
+  details. At most one payment in `payments` is paid.
 
-## Things the docs did not settle - confirm in test mode
+## Live contract checks - confirm in test mode
 
-1. **Amount unit.** The docs never state centavos explicitly. The code sends
-   integer centavos; confirm PHP 299 shows as PHP 299.00 on the PayMongo page.
+1. **First live contract test.** In PayMongo test mode, confirm the displayed
+   total is PHP 299.00 and compare the received payload to the handler. The API
+   docs specify the unit and payload shape, but a real test checkout validates
+   the configured account and enabled channels end to end.
 2. **Exact `checkout_session.payment.paid` payload.** The handler reads the
    session `id`, `attributes.reference_number`, and
    `attributes.payments[].attributes.{amount,currency,status,source.type}`.
    Fire one test event and compare; adjust `extractPaidCheckout` if the shape
    differs. If it cannot be read, the event is rejected and nothing is granted
    (fail closed).
-3. **Signature format.** The Setup & Management page and the Best Practices
-   example disagree (timestamp included vs not). The code follows Setup &
-   Management. The first real test webhook must verify; if it returns 401,
-   check this first.
-4. **Checkout expiry / cancel events.** No documented webhook for an expired
+3. **Checkout expiry / cancel events.** No documented webhook for an expired
    or cancelled checkout. Orders expire locally 24 h after creation and the
    app reports them as expired; a payment that still arrives later and is
    verified is granted and flagged `paid_after_expiry` (money was received).
-5. **`payment.failed` payload.** It is mapped to an order on a best-effort
+4. **`payment.failed` payload.** It is mapped to an order on a best-effort
    basis (`metadata.order_id`, `external_reference_number`,
    `reference_number`); if no order can be matched it is only logged. It never
    changes access either way.
-6. **Custom-scheme return URL.** `success_url`/`cancel_url` use
+5. **Custom-scheme return URL.** `success_url`/`cancel_url` use
    `achievia://callback?...`. If PayMongo refuses a non-https URL, host a small
    https page that redirects to the app and set `PAYMENT_SUCCESS_URL` /
    `PAYMENT_CANCEL_URL`. The status screen works without any redirect: it
@@ -121,6 +127,13 @@ Optional: `PAYMENT_SUCCESS_URL`, `PAYMENT_CANCEL_URL` (default
    after 24 h.
 
 ## Not covered (out of scope or needs a decision)
+
+* **App-store billing programs.** Android in-app purchases use PayMongo in the
+  current Flutter flow. Google Play generally requires Play Billing for digital
+  subscriptions unless the app is eligible and enrolled in an applicable
+  alternative billing program. Resolve the distribution path before a Play
+  release. iOS store billing also needs its own in-app-purchase integration;
+  PayMongo's hosted checkout is not an Apple IAP implementation.
 
 * **Enforcing Mother Notes content access.** The entitlement exists and the app
   can read it (`accessStatusProvider`), but existing `modules` RLS still lets

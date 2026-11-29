@@ -30,8 +30,19 @@ Deno.serve(async (request: Request) => {
     { auth: { persistSession: false } },
   );
 
-  // Read the body exactly once, as text: the signature covers these bytes.
-  const rawBody = await request.text();
+  // PayMongo events are small. Bound the raw payload before parsing so an
+  // unauthenticated request cannot make this function buffer an arbitrary body.
+  const maxBodyBytes = 1_048_576;
+  const contentLength = Number(request.headers.get('Content-Length'));
+  if (Number.isFinite(contentLength) && contentLength > maxBodyBytes) {
+    return json(413, { error: 'payload_too_large' });
+  }
+  let rawBody: string;
+  try {
+    rawBody = await readBoundedBody(request, maxBodyBytes);
+  } catch {
+    return json(413, { error: 'payload_too_large' });
+  }
 
   const result = await handlePaymongoWebhook(
     {
@@ -72,10 +83,52 @@ Deno.serve(async (request: Request) => {
         if (error) throw new Error(error.message);
         return String(data?.outcome ?? 'unknown');
       },
+      async recordRevocation(args) {
+        const { data, error } = await admin.rpc('record_payment_revocation', {
+          p_event_id: args.eventId,
+          p_event_type: args.eventType,
+          p_livemode: args.livemode,
+          p_payment_id: args.paymentId,
+          p_resource_id: args.resourceId,
+          p_amount: args.amount,
+          p_currency: args.currency,
+          p_occurred_at: args.occurredAt,
+        });
+        if (error) throw new Error(error.message);
+        return String(data?.outcome ?? 'unknown');
+      },
     },
   );
   return json(result.status, result.body);
 });
+
+async function readBoundedBody(request: Request, maxBytes: number): Promise<string> {
+  if (!request.body) return '';
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new Error('payload_too_large');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+}
 
 function json(status: number, body: Record<string, unknown>): Response {
   return new Response(JSON.stringify(body), {

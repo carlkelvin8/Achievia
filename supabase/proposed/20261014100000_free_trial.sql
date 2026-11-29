@@ -1,6 +1,6 @@
 -- PROPOSED PATCH - NOT APPLIED, deliberately kept out of supabase/migrations.
 --
--- 7-day free trial. Apply AFTER 20261014000000_paymongo_payments.sql (it
+-- 7-day free trial. Apply AFTER the PayMongo payments migration (it
 -- replaces get_my_access() from that patch).
 --
 -- Rules

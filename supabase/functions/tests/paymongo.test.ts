@@ -82,6 +82,77 @@ function webhookDeps(calls: Record<string, unknown[]>, extra = {}) {
 
 const newCalls = () => ({ fulfill: [] as unknown[], fail: [] as unknown[] });
 
+test('signed successful refund reaches revocation handler with payment identity', async () => {
+  const calls: unknown[] = [];
+  const rawBody = JSON.stringify({ data: {
+    id: 'evt_refund_1', attributes: {
+      type: 'payment.refund.updated', livemode: false, created_at: NOW,
+      data: { id: 'ref_1', type: 'refund', attributes: {
+        payment_id: 'pay_1', amount: 59900, currency: 'PHP', status: 'succeeded',
+      } },
+    },
+  } });
+  const result = await handlePaymongoWebhook(
+    { method: 'POST', rawBody, signature: sign(rawBody, 'test') },
+    webhookDeps(newCalls(), { async recordRevocation(args: unknown) {
+      calls.push(args);
+      return 'revoked';
+    } }),
+  );
+  assert.equal(result.body.outcome, 'revoked');
+  assert.deepEqual(calls[0], {
+    eventId: 'evt_refund_1', eventType: 'payment.refund.updated',
+    livemode: false, paymentId: 'pay_1', resourceId: 'ref_1',
+    amount: 59900, currency: 'PHP', occurredAt: new Date(NOW * 1000).toISOString(),
+  });
+  const rejected = await handlePaymongoWebhook(
+    { method: 'POST', rawBody, signature: 't=1,te=bad,li=' },
+    webhookDeps(newCalls(), { async recordRevocation() { throw new Error('called'); } }),
+  );
+  assert.equal(rejected.status, 401);
+});
+
+test('processing refund does not revoke entitlement', async () => {
+  const rawBody = JSON.stringify({ data: {
+    id: 'evt_refund_pending', attributes: {
+      type: 'payment.refund.updated', livemode: false, created_at: NOW,
+      data: { id: 'ref_pending', type: 'refund', attributes: {
+        payment_id: 'pay_1', amount: 59900, currency: 'PHP', status: 'processing',
+      } },
+    },
+  } });
+  const result = await handlePaymongoWebhook(
+    { method: 'POST', rawBody, signature: sign(rawBody, 'test') },
+    webhookDeps(newCalls()),
+  );
+  assert.equal(result.body.outcome, 'ignored_nonfinal_reversal');
+});
+
+test('payment.refunded and dispute.created dispatch even without refund status', async () => {
+  const calls: unknown[] = [];
+  for (const [type, resource] of [
+    ['payment.refunded', { id: 'pay_2', type: 'payment', attributes: {
+      amount: 29900, currency: 'PHP', status: 'paid',
+    } }],
+    ['dispute.created', { id: 'dsp_2', type: 'dispute', attributes: {
+      payment_id: 'pay_2', amount: 29900, currency: 'PHP', status: 'under_review',
+    } }],
+  ] as const) {
+    const rawBody = JSON.stringify({ data: { id: `evt_${type}`, attributes: {
+      type, livemode: false, created_at: NOW, data: resource,
+    } } });
+    const result = await handlePaymongoWebhook(
+      { method: 'POST', rawBody, signature: sign(rawBody, 'test') },
+      webhookDeps(newCalls(), { async recordRevocation(args: unknown) {
+        calls.push(args);
+        return 'revoked';
+      } }),
+    );
+    assert.equal(result.body.outcome, 'revoked');
+  }
+  assert.equal(calls.length, 2);
+});
+
 // --- signature -------------------------------------------------------------
 
 test('parses the Paymongo-Signature header', () => {

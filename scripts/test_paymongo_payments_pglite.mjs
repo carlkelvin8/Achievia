@@ -1,4 +1,4 @@
-// Local-only test of supabase/proposed/20261014000000_paymongo_payments.sql
+// Local-only test of supabase/migrations/20261129000000_paymongo_payments.sql
 // (and its rollback) on PGlite, a WASM build of PostgreSQL. Use it when Docker
 // is not available; scripts/test_paymongo_payments.py is the container
 // equivalent (it also runs the parallel-delivery case, which a single
@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('..', import.meta.url));
 
 const patch = readFileSync(
-  root + 'supabase/proposed/20261014000000_paymongo_payments.sql',
+  root + 'supabase/migrations/20261129000000_paymongo_payments.sql',
   'utf8',
 );
 const U1 = '00000000-0000-0000-0000-000000000001';

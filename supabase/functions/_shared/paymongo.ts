@@ -15,9 +15,8 @@
 //     success_url, cancel_url, reference_number, metadata, ... } } };
 //     response data.id and data.attributes.checkout_url. Paid sessions fire
 //     the `checkout_session.payment.paid` webhook event.
-// The docs do not spell out the amount unit; this code sends integer
-// centavos as the requirement states. Confirm with the first test-mode
-// checkout (PHP 299 must show as PHP 299.00 on the PayMongo page).
+// PayMongo's Checkout Session API uses the smallest currency unit (PHP 1.00
+// is 100), matching the integer-centavo amounts stored in billing_plans.
 
 export type PaymongoMode = 'test' | 'live';
 
@@ -119,6 +118,7 @@ export interface WebhookEvent {
   type: string;
   livemode: boolean;
   resource: Json;
+  createdAt: number | null;
 }
 
 export function parseWebhookEvent(rawBody: string): WebhookEvent | null {
@@ -142,6 +142,9 @@ export function parseWebhookEvent(rawBody: string): WebhookEvent | null {
     type: attributes.type,
     livemode: attributes.livemode,
     resource: attributes.data ?? null,
+    createdAt: Number.isInteger(attributes.created_at) &&
+      attributes.created_at > 0 && attributes.created_at < 253402300799
+      ? attributes.created_at : null,
   };
 }
 
@@ -213,6 +216,37 @@ export function extractFailedPayment(event: WebhookEvent): FailedPayment {
   };
 }
 
+export interface PaymentRevocation {
+  paymentId: string | null;
+  resourceId: string | null;
+  amount: number | null;
+  currency: string | null;
+  occurredAt: string | null;
+}
+
+export function extractPaymentRevocation(event: WebhookEvent): PaymentRevocation | null {
+  if (!['payment.refund.updated', 'payment.refunded', 'dispute.created'].includes(event.type)) {
+    return null;
+  }
+  const resource = event.resource;
+  const attributes = resource?.attributes ?? {};
+  // A refund in processing/failed state does not revoke a purchase.
+  if (event.type === 'payment.refund.updated' &&
+      attributes.status !== 'succeeded') {
+    return null;
+  }
+  const paymentId = attributes.payment_id ??
+    (resource?.type === 'payment' ? resource.id : null);
+  return {
+    paymentId: typeof paymentId === 'string' ? paymentId : null,
+    resourceId: typeof resource?.id === 'string' ? resource.id : null,
+    amount: Number.isInteger(attributes.amount) ? attributes.amount : null,
+    currency: typeof attributes.currency === 'string' ? attributes.currency : null,
+    occurredAt: event.createdAt == null ? null
+      : new Date(event.createdAt * 1000).toISOString(),
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Webhook handler (framework independent)
 // ---------------------------------------------------------------------------
@@ -245,6 +279,16 @@ export interface WebhookDeps {
     livemode: boolean;
     reference: string | null;
     reason: string;
+  }): Promise<string>;
+  recordRevocation?(args: {
+    eventId: string;
+    eventType: string;
+    livemode: boolean;
+    paymentId: string | null;
+    resourceId: string | null;
+    amount: number | null;
+    currency: string | null;
+    occurredAt: string | null;
   }): Promise<string>;
   log?(message: string): void;
 }
@@ -326,6 +370,28 @@ export async function handlePaymongoWebhook(
         reference: failed.reference,
         reason: failed.reason,
       });
+      return { status: 200, body: { outcome } };
+    }
+
+    if (['payment.refund.updated', 'payment.refunded', 'dispute.created'].includes(event.type)) {
+      const reversal = extractPaymentRevocation(event);
+      if (!reversal) return { status: 200, body: { outcome: 'ignored_nonfinal_reversal' } };
+      if (!deps.recordRevocation) throw new Error('revocation handler unavailable');
+      const outcome = await deps.recordRevocation({
+        eventId: event.eventId,
+        eventType: event.type,
+        livemode: event.livemode,
+        paymentId: reversal.paymentId,
+        resourceId: reversal.resourceId,
+        amount: reversal.amount,
+        currency: reversal.currency,
+        occurredAt: reversal.occurredAt,
+      });
+      if (outcome === 'unresolved_reversal' ||
+          outcome === 'partial_or_mismatched_amount' ||
+          outcome === 'pending_payment_match') {
+        log(`event ${event.eventId}: reversal requires reconciliation (${outcome})`);
+      }
       return { status: 200, body: { outcome } };
     }
   } catch (error) {

@@ -105,6 +105,8 @@ class AccessStatus {
   final bool subscriptionActive;
   final DateTime? subscriptionExpiresAt;
   final bool motherNotesOwned;
+  final bool staffAccess;
+  final bool? motherNotesAccess;
 
   /// Free trial (7 days, once per account, started by the server).
   final bool trialActive;
@@ -115,6 +117,8 @@ class AccessStatus {
     required this.subscriptionActive,
     this.subscriptionExpiresAt,
     required this.motherNotesOwned,
+    this.staffAccess = false,
+    this.motherNotesAccess,
     this.trialActive = false,
     this.trialUsed = false,
     this.trialEndsAt,
@@ -122,6 +126,9 @@ class AccessStatus {
 
   /// Paid subscription or a running trial.
   bool get hasFullAccess => subscriptionActive || trialActive;
+
+  bool get hasMotherNotesAccess =>
+      motherNotesAccess ?? (hasFullAccess || motherNotesOwned || staffAccess);
 
   /// The trial can still be started.
   bool get canStartTrial => !trialUsed && !subscriptionActive;
@@ -139,6 +146,10 @@ class AccessStatus {
       subscriptionActive: json['subscription_active'] == true,
       subscriptionExpiresAt: expires?.toLocal(),
       motherNotesOwned: json['mother_notes_owned'] == true,
+      staffAccess: json['staff_access'] == true,
+      motherNotesAccess: json.containsKey('mother_notes_access')
+          ? json['mother_notes_access'] == true
+          : null,
       trialActive: json['trial_active'] == true,
       trialUsed: json['trial_used'] == true,
       trialEndsAt: trialEnds?.toLocal(),

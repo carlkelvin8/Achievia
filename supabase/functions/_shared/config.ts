@@ -11,7 +11,7 @@
 //   PAYMONGO_PAYMENT_METHOD_TYPES      comma list enabled on the merchant
 //                                      account, e.g. "gcash,paymaya,card"
 //   PAYMENT_SUCCESS_URL / PAYMENT_CANCEL_URL   optional return URLs
-//   PAYMONGO_WEBHOOK_TOLERANCE_SECONDS         optional, default 86400
+//   PAYMONGO_WEBHOOK_TOLERANCE_SECONDS         optional, default 300
 //
 // Secrets are read only here, on the backend. SUPABASE_URL and
 // SUPABASE_SERVICE_ROLE_KEY are provided by the Supabase runtime.
@@ -42,7 +42,10 @@ export function loadPaymentConfig(
   if (secretKey && !secretKey.startsWith(`sk_${mode}_`)) {
     throw new Error(`PAYMONGO_SECRET_KEY_${suffix} is not a ${mode} key`);
   }
-  const tolerance = Number(env('PAYMONGO_WEBHOOK_TOLERANCE_SECONDS') ?? '');
+  const tolerance = Number(env('PAYMONGO_WEBHOOK_TOLERANCE_SECONDS') ?? '300');
+  if (!Number.isInteger(tolerance) || tolerance < 60 || tolerance > 3600) {
+    throw new Error('PAYMONGO_WEBHOOK_TOLERANCE_SECONDS must be 60..3600');
+  }
   return {
     mode,
     secretKey,
@@ -55,10 +58,7 @@ export function loadPaymentConfig(
       'achievia://callback?payment=success',
     cancelUrlBase: env('PAYMENT_CANCEL_URL') ??
       'achievia://callback?payment=cancelled',
-    toleranceSeconds: Number.isFinite(tolerance) && tolerance >= 0 &&
-        env('PAYMONGO_WEBHOOK_TOLERANCE_SECONDS') !== undefined
-      ? tolerance
-      : 86400,
+    toleranceSeconds: tolerance,
   };
 }
 

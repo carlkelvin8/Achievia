@@ -81,6 +81,10 @@ class SupabaseBillingRepository implements BillingRepository {
         return CheckoutFailure.notConfigured;
     }
     if (error.status == 401) return CheckoutFailure.notSignedIn;
+    // Supabase returns 404 when the Edge Function has not been deployed (or
+    // was deployed under the wrong name). That's a backend setup issue, not
+    // a connectivity problem, so don't tell the user to check their network.
+    if (error.status == 404) return CheckoutFailure.notConfigured;
     return CheckoutFailure.network;
   }
 

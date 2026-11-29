@@ -1,4 +1,4 @@
--- Rollback of supabase/proposed/20261014000000_paymongo_payments.sql
+-- Rollback of supabase/migrations/20261129000000_paymongo_payments.sql
 --
 -- Removes the payment functions so nothing can create orders or grant access
 -- through them any more. The tables are KEPT on purpose: they hold real

@@ -1,7 +1,7 @@
 -- Rollback of supabase/proposed/20261014100000_free_trial.sql
 --
 -- Removes the trial function and restores get_my_access() to the version from
--- 20261014000000_paymongo_payments.sql. The user_trials table is KEPT so a
+-- the PayMongo payments migration. The user_trials table is KEPT so a
 -- re-apply cannot hand out a second trial; drop it only deliberately.
 
 begin;
