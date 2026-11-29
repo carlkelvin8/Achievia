@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:achievia/presentation/widgets/appbar/custom_app_bar.dart';
+import 'package:achievia/presentation/widgets/settings/subscription_settings_section.dart';
 import 'package:achievia/presentation/widgets/settings/navigation_settings_section.dart';
 import 'package:achievia/presentation/widgets/settings/theme_settings_section.dart';
 import 'package:achievia/presentation/widgets/settings/text_size_settings_section.dart';
@@ -39,6 +40,8 @@ class SettingsScreen extends ConsumerWidget {
         child: Column(
           children: [
             SizedBox(height: 8),
+
+            SubscriptionSettingsSection(),
 
             // Navigation Settings (Pomodoro & Examination)
             NavigationSettingsSection(),

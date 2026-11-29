@@ -8,6 +8,8 @@ import 'package:achievia/presentation/screens/auth/forgot_password_screen_handle
 import 'package:achievia/presentation/screens/auth/login_screen.dart';
 import 'package:achievia/presentation/screens/auth/signup_screen.dart';
 import 'package:achievia/presentation/screens/auth/onboarding_screen.dart';
+import 'package:achievia/presentation/screens/billing/payment_status_screen.dart';
+import 'package:achievia/presentation/screens/billing/subscription_screen.dart';
 import 'package:achievia/presentation/screens/main/about_screen.dart';
 import 'package:achievia/presentation/screens/main/attempt_screen.dart';
 import 'package:achievia/presentation/screens/main/chat_thread_screen.dart';
@@ -181,6 +183,23 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: RouteConstants.settings,
         builder: (_, _) => const SettingsScreen(),
+      ),
+      GoRoute(
+        path: RouteConstants.subscription,
+        builder: (_, _) => const SubscriptionScreen(),
+      ),
+      GoRoute(
+        path: RouteConstants.paymentStatus,
+        builder: (context, state) {
+          final order = state.uri.queryParameters['order'];
+          if (order == null || order.isEmpty) {
+            return const SubscriptionScreen();
+          }
+          return PaymentStatusScreen(
+            orderId: order,
+            returnedFromCancel: state.uri.queryParameters['cancelled'] == '1',
+          );
+        },
       ),
       GoRoute(
         path: RouteConstants.notifications,

@@ -22,6 +22,8 @@ class RouteConstants {
 
   // Additional routes (for future use)
   static const String settings = '/settings';
+  static const String subscription = '/subscription';
+  static const String paymentStatus = '/payment-status';
   static const String notifications = '/notifications';
   static const String attemptScreen = '/attempt-screen';
   static const String examination = '/examination';
