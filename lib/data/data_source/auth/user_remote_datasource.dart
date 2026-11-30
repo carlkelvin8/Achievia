@@ -11,6 +11,7 @@ abstract class UserRepositoryDataSource {
   Future<UserDto> login(UserDto dto);
   Future<UserDto> getProfile(String token);
   Future<SignupResultDto> signUp(UserDto dto);
+  Future<bool> signInWithGoogle();
   Future<void> resetPasswordSend(String email);
   Future<void> validateOtp(String code, String email);
   Future<void> changePassword(String password);
@@ -179,6 +180,27 @@ class UserRemoteDatasource implements UserRepositoryDataSource {
     return response.session == null &&
         user != null &&
         user.identities?.isEmpty == true;
+  }
+
+  @override
+  Future<bool> signInWithGoogle() async {
+    try {
+      // Opens the system browser; the session arrives through the
+      // achievia://callback deep link once the user finishes with Google.
+      return await supabaseAuth.signInWithOAuth(
+        OAuthProvider.google,
+        // Web returns to the configured Site URL. Native targets return to
+        // the registered app deep link, which Supabase Flutter exchanges for
+        // the Supabase session.
+        redirectTo: kIsWeb ? null : supabaseAuthRedirectUrl,
+        authScreenLaunchMode: kIsWeb
+            ? LaunchMode.platformDefault
+            : LaunchMode.externalApplication,
+      );
+    } catch (e, st) {
+      logAuthFailure('oauth.google', e, st);
+      rethrow;
+    }
   }
 
   @override

@@ -25,6 +25,9 @@ class UserEntity {
 
   /// Full address collected at sign-up; used on receipts.
   final String? fullAddress;
+
+  /// Optional affiliate referral code entered or captured at sign-up.
+  final String? referralCode;
   UserEntity({
     this.id,
     this.firstName,
@@ -47,5 +50,6 @@ class UserEntity {
     this.dateOfExamination,
     this.birthDate,
     this.fullAddress,
+    this.referralCode,
   });
 }

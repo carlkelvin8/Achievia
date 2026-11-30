@@ -1,3 +1,4 @@
+import 'package:achievia/presentation/widgets/chat/chat_notification_host.dart';
 import 'package:achievia/const.dart';
 import 'package:achievia/core/utils/module_file_access.dart';
 import 'package:achievia/presentation/provider/questions/qotd_provider.dart';
@@ -13,12 +14,14 @@ import 'package:achievia/presentation/provider/progress/screentime_provider.dart
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-void main() async {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Supabase.initialize(url: supabaseUrl, anonKey: supabaseAnon);
   await configureDependencies();
   runApp(const ProviderScope(child: MyApp()));
 }
+
+final _messengerKey = GlobalKey<ScaffoldMessengerState>();
 
 class MyApp extends ConsumerWidget {
   const MyApp({super.key});
@@ -53,15 +56,19 @@ class MyApp extends ConsumerWidget {
 
     return MaterialApp.router(
       title: 'Achievia',
+      scaffoldMessengerKey: _messengerKey,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
       themeMode: themeMode,
       routerConfig: router,
-      builder: (context, child) => AppLockGate(
-        child: SleepReminderHost(
-          navigatorKey: rootNavigatorKey,
-          child: child ?? const SizedBox.shrink(),
+      builder: (context, child) => ChatNotificationHost(
+        messengerKey: _messengerKey,
+        child: AppLockGate(
+          child: SleepReminderHost(
+            navigatorKey: rootNavigatorKey,
+            child: child ?? const SizedBox.shrink(),
+          ),
         ),
       ),
     );

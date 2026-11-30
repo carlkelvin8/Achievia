@@ -37,6 +37,8 @@ final accountCacheResetProvider = Provider<void>((ref) {
     ref.invalidate(profileProvider);
     ref.invalidate(accessStatusProvider);
     ref.invalidate(boardExamDateProvider);
+    ref.invalidate(chatHistoryCacheProvider);
+    ref.invalidate(chatThreadProvider);
     ref.invalidate(chatConversationsProvider);
     ref.invalidate(chatPeopleSearchProvider);
     ref.invalidate(notificationsProvider);

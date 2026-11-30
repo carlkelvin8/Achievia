@@ -1,5 +1,6 @@
 import 'package:achievia/core/utils/auth_error_utils.dart';
 import 'dart:async';
+import 'dart:math';
 
 import 'package:achievia/domain/entities/api/chat/chat_conversation_entity.dart';
 import 'package:achievia/domain/entities/api/chat/chat_message_entity.dart';
@@ -37,6 +38,7 @@ const chatBlockedMessage = 'This message could not be delivered.';
 class ChatThreadState {
   final bool isLoading;
   final bool isSending;
+  final bool hasLoadedHistory;
   final String? errorMessage;
   final List<ChatMessageEntity> messages;
   final Set<String> typingProfileIds;
@@ -47,6 +49,7 @@ class ChatThreadState {
   const ChatThreadState({
     this.isLoading = false,
     this.isSending = false,
+    this.hasLoadedHistory = false,
     this.errorMessage,
     this.messages = const [],
     this.typingProfileIds = const {},
@@ -58,6 +61,7 @@ class ChatThreadState {
   ChatThreadState copyWith({
     bool? isLoading,
     bool? isSending,
+    bool? hasLoadedHistory,
     Object? errorMessage = _unchanged,
     List<ChatMessageEntity>? messages,
     Set<String>? typingProfileIds,
@@ -66,6 +70,7 @@ class ChatThreadState {
     return ChatThreadState(
       isLoading: isLoading ?? this.isLoading,
       isSending: isSending ?? this.isSending,
+      hasLoadedHistory: hasLoadedHistory ?? this.hasLoadedHistory,
       errorMessage: errorMessage == _unchanged
           ? this.errorMessage
           : errorMessage as String?,
@@ -121,9 +126,20 @@ class ChatThreadNotifier extends Notifier<ChatThreadState> {
   static const _remoteTypingTimeout = Duration(seconds: 6);
   var _lastTypingSent = false;
   var _isDisposed = false;
+  Object _run = Object();
+  String? _pendingMessageId;
+  String? _pendingBody;
+  bool _synchronizeAfterLoad = false;
 
   @override
   ChatThreadState build() {
+    _run = Object();
+    _isDisposed = false;
+    _lastTypingSent = false;
+    _pendingMessageId = null;
+    _pendingBody = null;
+    _synchronizeAfterLoad = false;
+    ++_loadVersion;
     composerController = TextEditingController();
     composerController.addListener(_onComposerChanged);
     ref.onDispose(() {
@@ -142,16 +158,36 @@ class ChatThreadNotifier extends Notifier<ChatThreadState> {
       composerController.dispose();
     });
 
-    Future<void>.microtask(load);
-    Future<void>.microtask(_loadBlockState);
+    final run = _run;
+    Future<void>.microtask(() {
+      if (_isCurrent(run)) unawaited(load());
+    });
+    Future<void>.microtask(() {
+      if (_isCurrent(run)) unawaited(_loadBlockState());
+    });
     _subscribe();
     _subscribeToTyping();
 
-    return const ChatThreadState(isLoading: true);
+    return ChatThreadState(
+      isLoading: true,
+      messages: ref.read(chatHistoryCacheProvider)[conversationId] ?? const [],
+    );
   }
 
+  bool _isCurrent(Object run) => !_isDisposed && identical(run, _run);
+
+  void _cacheMessages() {
+    ref
+        .read(chatHistoryCacheProvider.notifier)
+        .save(conversationId, state.messages);
+  }
+
+  int _loadVersion = 0;
+
   Future<void> load() async {
-    if (_isDisposed) {
+    final run = _run;
+    final version = ++_loadVersion;
+    if (!_isCurrent(run) || version != _loadVersion) {
       return;
     }
     state = state.copyWith(isLoading: true, errorMessage: null);
@@ -160,38 +196,46 @@ class ChatThreadNotifier extends Notifier<ChatThreadState> {
       final messages = await ref
           .read(chatUseCaseProvider)
           .getMessages(conversationId);
-      if (_isDisposed) {
+      if (!_isCurrent(run) || version != _loadVersion) {
         return;
       }
       state = state.copyWith(
         isLoading: false,
         errorMessage: null,
+        hasLoadedHistory: true,
         messages: _sortMessages(
           {
             for (final message in [...messages, ...state.messages])
-              message.id: message,
+              if (message.conversationId == conversationId) message.id: message,
           }.values.toList(),
         ),
       );
+      _cacheMessages();
     } catch (error) {
-      if (_isDisposed) {
+      if (!_isCurrent(run) || version != _loadVersion) {
         return;
       }
       state = state.copyWith(
         isLoading: false,
         errorMessage: userFacingError(error),
       );
+    } finally {
+      if (_isCurrent(run) && version == _loadVersion && _synchronizeAfterLoad) {
+        _synchronizeAfterLoad = false;
+        unawaited(load());
+      }
     }
   }
 
   /// A failure here must not break the chat: the server still enforces a block
   /// when a message is sent.
   Future<void> _loadBlockState() async {
+    final run = _run;
     try {
       final blocked = await ref
           .read(chatUseCaseProvider)
           .isOtherPersonBlocked(conversationId);
-      if (_isDisposed) return;
+      if (!_isCurrent(run)) return;
       state = state.copyWith(isBlockedByMe: blocked);
     } catch (error) {
       debugPrint('Chat block state was not loaded: ${error.runtimeType}');
@@ -200,17 +244,18 @@ class ChatThreadNotifier extends Notifier<ChatThreadState> {
 
   /// Returns false, with an error on the screen, when the change failed.
   Future<bool> setBlocked(bool blocked) async {
+    final run = _run;
     try {
       await ref
           .read(chatUseCaseProvider)
           .setOtherPersonBlocked(conversationId, blocked);
-      if (_isDisposed) return true;
+      if (!_isCurrent(run)) return true;
       if (blocked) composerController.clear();
       state = state.copyWith(isBlockedByMe: blocked, errorMessage: null);
       ref.invalidate(chatConversationsProvider);
       return true;
     } catch (error) {
-      if (!_isDisposed) {
+      if (_isCurrent(run)) {
         state = state.copyWith(errorMessage: userFacingError(error));
       }
       return false;
@@ -223,6 +268,7 @@ class ChatThreadNotifier extends Notifier<ChatThreadState> {
     String? details,
     String? messageId,
   }) async {
+    final run = _run;
     try {
       await ref
           .read(chatUseCaseProvider)
@@ -234,7 +280,7 @@ class ChatThreadNotifier extends Notifier<ChatThreadState> {
           );
       return true;
     } catch (error) {
-      if (!_isDisposed) {
+      if (_isCurrent(run)) {
         state = state.copyWith(errorMessage: userFacingError(error));
       }
       return false;
@@ -242,20 +288,36 @@ class ChatThreadNotifier extends Notifier<ChatThreadState> {
   }
 
   void _subscribe() {
+    final run = _run;
     _messagesSubscription?.cancel();
     _messagesSubscription = ref
         .read(chatUseCaseProvider)
-        .subscribeToMessages(conversationId)
+        .subscribeToMessages(
+          conversationId,
+          onSynchronize: () {
+            if (!_isCurrent(run)) return;
+            if (state.isLoading) {
+              _synchronizeAfterLoad = true;
+            } else {
+              unawaited(load());
+            }
+          },
+        )
         .listen(
           (message) {
-            if (_isDisposed) {
+            if (!_isCurrent(run)) {
               return;
             }
-            state = state.appendMessage(message);
-            ref.invalidate(chatConversationsProvider);
+            if (message.conversationId != conversationId) return;
+            final next = state.appendMessage(message);
+            if (identical(next, state)) return;
+            state = next;
+            _cacheMessages();
+            if (!state.hasLoadedHistory && !state.isLoading) unawaited(load());
+            // The account-wide inbox coalesces preview/unread refreshes.
           },
           onError: (Object error) {
-            if (_isDisposed) {
+            if (!_isCurrent(run)) {
               return;
             }
             state = state.copyWith(errorMessage: userFacingError(error));
@@ -264,13 +326,14 @@ class ChatThreadNotifier extends Notifier<ChatThreadState> {
   }
 
   void _subscribeToTyping() {
+    final run = _run;
     _typingSubscription?.cancel();
     _typingSubscription = ref
         .read(chatUseCaseProvider)
         .subscribeToTypingIndicators(conversationId)
         .listen(
           (event) {
-            if (_isDisposed) {
+            if (!_isCurrent(run)) {
               return;
             }
             _remoteTypingTimers.remove(event.profileId)?.cancel();
@@ -279,7 +342,7 @@ class ChatThreadNotifier extends Notifier<ChatThreadState> {
                 _remoteTypingTimeout,
                 () {
                   _remoteTypingTimers.remove(event.profileId);
-                  if (_isDisposed) return;
+                  if (!_isCurrent(run)) return;
                   state = state.applyTypingIndicator(
                     profileId: event.profileId,
                     isTyping: false,
@@ -293,7 +356,7 @@ class ChatThreadNotifier extends Notifier<ChatThreadState> {
             );
           },
           onError: (Object error) {
-            if (_isDisposed) {
+            if (!_isCurrent(run)) {
               return;
             }
             state = state.copyWith(errorMessage: userFacingError(error));
@@ -340,7 +403,8 @@ class ChatThreadNotifier extends Notifier<ChatThreadState> {
   }
 
   Future<void> send() async {
-    if (_isDisposed || state.isSending) {
+    final run = _run;
+    if (!_isCurrent(run) || state.isSending) {
       return;
     }
     final body = composerController.text.trim();
@@ -348,23 +412,34 @@ class ChatThreadNotifier extends Notifier<ChatThreadState> {
       return;
     }
 
+    if (_pendingBody != body) {
+      _pendingBody = body;
+      _pendingMessageId = _newMessageId();
+    }
+    final messageId = _pendingMessageId!;
+    final useCase = ref.read(chatUseCaseProvider);
     state = state.copyWith(isSending: true, errorMessage: null);
-    await _sendTypingIndicator(false);
+    unawaited(_sendTypingIndicator(false));
 
     try {
-      final message = await ref
-          .read(chatUseCaseProvider)
-          .sendMessage(conversationId, body);
-      if (_isDisposed) {
+      final message = await useCase.sendMessage(
+        conversationId,
+        body,
+        messageId: messageId,
+      );
+      if (!_isCurrent(run)) {
         return;
       }
-      composerController.clear();
+      _pendingMessageId = null;
+      _pendingBody = null;
+      if (composerController.text.trim() == body) composerController.clear();
       state = state
           .appendMessage(message)
           .copyWith(isSending: false, errorMessage: null);
+      _cacheMessages();
       ref.invalidate(chatConversationsProvider);
     } catch (error) {
-      if (_isDisposed) {
+      if (!_isCurrent(run)) {
         return;
       }
       state = state.copyWith(
@@ -378,5 +453,36 @@ class ChatThreadNotifier extends Notifier<ChatThreadState> {
 }
 
 List<ChatMessageEntity> _sortMessages(List<ChatMessageEntity> messages) {
-  return [...messages]..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+  return [...messages]..sort((a, b) {
+    final time = a.createdAt.compareTo(b.createdAt);
+    return time == 0 ? a.id.compareTo(b.id) : time;
+  });
+}
+
+/// Retain recent histories while their screen/subscriptions are disposed.
+/// Cleared along with all other private account state on sign out/switch.
+final chatHistoryCacheProvider =
+    NotifierProvider<ChatHistoryCache, Map<String, List<ChatMessageEntity>>>(
+      ChatHistoryCache.new,
+    );
+
+class ChatHistoryCache extends Notifier<Map<String, List<ChatMessageEntity>>> {
+  @override
+  Map<String, List<ChatMessageEntity>> build() => {};
+  void save(String conversationId, List<ChatMessageEntity> messages) {
+    final next = {...state}..remove(conversationId);
+    next[conversationId] = List.unmodifiable(messages);
+    if (next.length > 20) next.remove(next.keys.first);
+    state = next;
+  }
+}
+
+// UUID v4 uses the SDK's secure random source; no extra application dependency.
+final _messageRandom = Random.secure();
+String _newMessageId() {
+  final bytes = List.generate(16, (_) => _messageRandom.nextInt(256));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
 }

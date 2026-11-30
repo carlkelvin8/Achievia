@@ -1,5 +1,7 @@
 import 'package:achievia/core/di/injection.dart';
 import 'package:achievia/core/utils/auth_error_utils.dart';
+import 'package:achievia/core/utils/name_capitalization_formatter.dart';
+import 'package:achievia/core/utils/oauth_pending.dart';
 import 'package:achievia/domain/entities/api/auth/signup_result.dart';
 import 'package:achievia/domain/entities/api/auth/user_entity.dart';
 import 'package:achievia/domain/use_cases/auth/user_use_case.dart';
@@ -29,6 +31,7 @@ class LoginNotifier extends Notifier<LoginFormState> {
   late TextEditingController passwordControllerSignup;
   late TextEditingController confirmPasswordControllerSignup;
   late TextEditingController userNameControllerSignup;
+  late TextEditingController referralCodeController;
 
   late UserUseCase useCase;
 
@@ -48,6 +51,7 @@ class LoginNotifier extends Notifier<LoginFormState> {
     passwordControllerSignup = TextEditingController();
     confirmPasswordControllerSignup = TextEditingController();
     userNameControllerSignup = TextEditingController();
+    referralCodeController = TextEditingController();
 
     ref.onDispose(() {
       emailControllerLogin.dispose();
@@ -62,6 +66,7 @@ class LoginNotifier extends Notifier<LoginFormState> {
       passwordControllerSignup.dispose();
       confirmPasswordControllerSignup.dispose();
       userNameControllerSignup.dispose();
+      referralCodeController.dispose();
     });
 
     return const LoginFormState(email: '', password: '', isToggled: false);
@@ -114,6 +119,40 @@ class LoginNotifier extends Notifier<LoginFormState> {
     }
   }
 
+  /// Starts the Google OAuth flow in the system browser. The returned value
+  /// only says whether the browser opened; the signed-in session arrives
+  /// later through the deep-link callback and drives navigation on its own.
+  Future<bool> signInWithGoogle() async {
+    if (state.isLoading) return false;
+
+    try {
+      state = state.copyWith(isLoading: true, errorMessage: null);
+      markGoogleSignInPending();
+      final launched = await useCase.signInWithGoogle();
+      if (!launched) {
+        clearGoogleSignInPending();
+        if (!ref.mounted) return false;
+        state = state.copyWith(
+          isLoading: false,
+          errorMessage: 'Unable to open Google sign in. Please try again.',
+        );
+        return false;
+      }
+      if (!ref.mounted) return true;
+      state = state.copyWith(isLoading: false, errorMessage: null);
+      return true;
+    } catch (e, st) {
+      clearGoogleSignInPending();
+      logAuthFailure('oauth.google', e, st);
+      if (!ref.mounted) return false;
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: userFacingAuthError(e),
+      );
+      return false;
+    }
+  }
+
   /// The date picked in the Birthday field; null until one is chosen.
   DateTime? birthDate;
 
@@ -136,9 +175,9 @@ class LoginNotifier extends Notifier<LoginFormState> {
     if (state.isLoading) return null;
     final birth = birthDate;
     final entity = UserEntity(
-      firstName: firstNameController.text,
-      middleName: middleNameController.text,
-      lastName: lastNameController.text,
+      firstName: capitalizeName(firstNameController.text.trim()),
+      middleName: capitalizeName(middleNameController.text.trim()),
+      lastName: capitalizeName(lastNameController.text.trim()),
       bio: '',
       // Age is derived from the birthday, so it is saved with the profile.
       age: birth == null ? 0 : ageOn(birth, DateTime.now()),
@@ -152,6 +191,9 @@ class LoginNotifier extends Notifier<LoginFormState> {
       university: schoolController.text,
       purpose: 'MTLE',
       fullAddress: addressController.text.trim(),
+      referralCode: referralCodeController.text.trim().isEmpty
+          ? null
+          : referralCodeController.text.trim().toUpperCase(),
     );
 
     try {
@@ -173,6 +215,7 @@ class LoginNotifier extends Notifier<LoginFormState> {
       emailController.clear();
       passwordControllerSignup.clear();
       confirmPasswordControllerSignup.clear();
+      referralCodeController.clear();
       state = state.copyWith(
         isLoading: false,
         errorMessage: null,

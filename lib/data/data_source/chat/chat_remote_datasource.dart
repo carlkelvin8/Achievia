@@ -11,12 +11,22 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 abstract class ChatDataSource {
   Future<List<ChatConversationDto>> getConversations();
+  Stream<ChatMessageDto?> subscribeToInbox();
+  Future<Map<String, int>> getUnreadCounts();
+  Future<void> markRead(String conversationId, String messageId);
   Future<List<ChatMessageDto>> getMessages(String conversationId);
   Future<List<ChatPersonDto>> searchPeople(String query);
   Future<List<ChatPersonDto>> listPeople({int limit = 50, int offset = 0});
   Future<ChatConversationDto> startDirectConversation(String profileId);
-  Future<ChatMessageDto> sendMessage(String conversationId, String body);
-  Stream<ChatMessageDto> subscribeToMessages(String conversationId);
+  Future<ChatMessageDto> sendMessage(
+    String conversationId,
+    String body, {
+    String? messageId,
+  });
+  Stream<ChatMessageDto> subscribeToMessages(
+    String conversationId, {
+    void Function()? onSynchronize,
+  });
   Future<void> sendTypingIndicator(String conversationId, bool isTyping);
   Stream<ChatTypingEventEntity> subscribeToTypingIndicators(
     String conversationId,
@@ -134,14 +144,40 @@ class ChatRemoteDatasource implements ChatDataSource {
 
   @override
   Future<List<ChatMessageDto>> getMessages(String conversationId) async {
-    final rows = await _supabase
-        .from('chat_messages')
-        .select('id, conversation_id, sender_id, body, created_at')
+    final userId = _currentAuthUserId();
+    final membership = await _supabase
+        .from('chat_members')
+        .select('conversation_id')
         .eq('conversation_id', conversationId)
-        .order('created_at', ascending: false)
-        .limit(100);
+        .eq('profile_id', userId)
+        .maybeSingle();
+    if (membership == null) throw StateError('Conversation is not accessible');
 
-    return rows.reversed.map((row) => ChatMessageDto.fromJson(row)).toList();
+    // Keyset pagination avoids the API row cap and offset drift during inserts.
+    final messages = <ChatMessageDto>[];
+    Map<String, dynamic>? cursor;
+    while (true) {
+      var query = _supabase
+          .from('chat_messages')
+          .select('id, conversation_id, sender_id, body, created_at')
+          .eq('conversation_id', conversationId);
+      if (cursor != null) {
+        final time = cursor['created_at'];
+        final id = cursor['id'];
+        query = query.or(
+          'created_at.gt.$time,and(created_at.eq.$time,id.gt.$id)',
+        );
+      }
+      final rows = await query
+          .order('created_at', ascending: true)
+          .order('id', ascending: true)
+          .limit(500);
+      if (_currentAuthUserId() != userId) throw StateError('Account changed');
+      if (rows.isEmpty) break;
+      messages.addAll(rows.map(ChatMessageDto.fromJson));
+      cursor = rows.last;
+    }
+    return messages;
   }
 
   @override
@@ -214,7 +250,11 @@ class ChatRemoteDatasource implements ChatDataSource {
   }
 
   @override
-  Future<ChatMessageDto> sendMessage(String conversationId, String body) async {
+  Future<ChatMessageDto> sendMessage(
+    String conversationId,
+    String body, {
+    String? messageId,
+  }) async {
     final trimmedBody = body.trim();
     if (trimmedBody.length > 10000) {
       throw ArgumentError('Messages must be at most 10000 characters');
@@ -224,28 +264,157 @@ class ChatRemoteDatasource implements ChatDataSource {
     }
 
     final userId = _currentAuthUserId();
-    final row = await _supabase
-        .from('chat_messages')
-        .insert({
-          'conversation_id': conversationId,
-          'sender_id': userId,
-          'body': trimmedBody,
-        })
-        .select('id, conversation_id, sender_id, body, created_at')
-        .single();
+    try {
+      final row = await _supabase
+          .from('chat_messages')
+          .insert({
+            if (messageId != null) 'id': messageId,
+            'conversation_id': conversationId,
+            'sender_id': userId,
+            'body': trimmedBody,
+          })
+          .select('id, conversation_id, sender_id, body, created_at')
+          .single();
+      return ChatMessageDto.fromJson(row);
+    } on PostgrestException catch (error) {
+      // A timed-out response may have committed. Retry the same ID, then read
+      // that exact owned message on a primary-key conflict instead of resending.
+      if (error.code != '23505' || messageId == null) rethrow;
+      final row = await _supabase
+          .from('chat_messages')
+          .select('id, conversation_id, sender_id, body, created_at')
+          .eq('id', messageId)
+          .eq('conversation_id', conversationId)
+          .eq('sender_id', userId)
+          .single();
+      final existing = ChatMessageDto.fromJson(row);
+      if (existing.body != trimmedBody) rethrow;
+      return existing;
+    }
+  }
 
-    final dto = ChatMessageDto.fromJson(row);
+  static int _channelId = 0;
+  final _typingChannels = <String, RealtimeChannel>{};
 
-    return dto;
+  Object? _subscriptionFailure(RealtimeSubscribeStatus status, Object? error) {
+    if (error != null) return error;
+    if (status == RealtimeSubscribeStatus.timedOut) {
+      return TimeoutException('Chat subscription timed out');
+    }
+    if (status == RealtimeSubscribeStatus.channelError ||
+        status == RealtimeSubscribeStatus.closed) {
+      return StateError('Chat connection interrupted');
+    }
+    return null;
   }
 
   @override
-  Stream<ChatMessageDto> subscribeToMessages(String conversationId) {
-    late final RealtimeChannel channel;
-    final controller = StreamController<ChatMessageDto>();
+  Future<Map<String, int>> getUnreadCounts() async {
+    _currentAuthUserId();
+    final rows = await _supabase.rpc<List<dynamic>>('get_chat_unread_counts');
+    return {
+      for (final row in rows)
+        row['conversation_id'] as String: (row['unread_count'] as num).toInt(),
+    };
+  }
 
-    channel = _supabase
-        .channel('chat:$conversationId')
+  @override
+  Future<void> markRead(String conversationId, String messageId) async {
+    _currentAuthUserId();
+    await _supabase.rpc(
+      'mark_chat_read',
+      params: {'p_conversation_id': conversationId, 'p_message_id': messageId},
+    );
+  }
+
+  @override
+  Stream<ChatMessageDto?> subscribeToInbox() {
+    final userId = _currentAuthUserId();
+    final controller = StreamController<ChatMessageDto?>();
+    Timer? timer;
+    var cancelled = false;
+    void synchronize() {
+      if (!cancelled &&
+          !controller.isClosed &&
+          _supabase.auth.currentUser?.id == userId) {
+        controller.add(null);
+      }
+    }
+
+    final channel = _supabase
+        .channel('chat-inbox:$userId:${_channelId++}')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.insert,
+          schema: 'public',
+          table: 'chat_messages',
+          callback: (payload) {
+            if (!cancelled &&
+                !controller.isClosed &&
+                _supabase.auth.currentUser?.id == userId) {
+              try {
+                controller.add(ChatMessageDto.fromJson(payload.newRecord));
+              } catch (error, stack) {
+                controller.addError(error, stack);
+              }
+            }
+          },
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'chat_members',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'profile_id',
+            value: userId,
+          ),
+          callback: (_) => synchronize(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.update,
+          schema: 'public',
+          table: 'chat_conversations',
+          callback: (_) => synchronize(),
+        );
+    controller.onListen = () {
+      channel.subscribe((status, error) {
+        if (status == RealtimeSubscribeStatus.subscribed) synchronize();
+        final failure = _subscriptionFailure(status, error);
+        if (!cancelled && failure != null && !controller.isClosed) {
+          controller.addError(failure);
+        }
+      });
+      // Reconcile even if a publication is misconfigured or a socket is stale.
+      timer = Timer.periodic(const Duration(seconds: 30), (_) => synchronize());
+    };
+    controller.onCancel = () async {
+      cancelled = true;
+      timer?.cancel();
+      await _supabase.removeChannel(channel);
+    };
+    return controller.stream;
+  }
+
+  @override
+  Stream<ChatMessageDto> subscribeToMessages(
+    String conversationId, {
+    void Function()? onSynchronize,
+  }) {
+    final userId = _supabase.auth.currentUser?.id;
+    if (userId == null) {
+      return Stream.error(StateError('User is not authenticated'));
+    }
+    final controller = StreamController<ChatMessageDto>();
+    Timer? timer;
+    var cancelled = false;
+    var subscribed = false;
+    bool getActive() => !cancelled && _supabase.auth.currentUser?.id == userId;
+    void synchronize() {
+      if (getActive()) onSynchronize?.call();
+    }
+
+    final channel = _supabase
+        .channel('chat:$conversationId:${_channelId++}')
         .onPostgresChanges(
           event: PostgresChangeEvent.insert,
           schema: 'public',
@@ -256,30 +425,47 @@ class ChatRemoteDatasource implements ChatDataSource {
             value: conversationId,
           ),
           callback: (payload) {
-            if (!controller.isClosed) {
-              controller.add(ChatMessageDto.fromJson(payload.newRecord));
+            if (getActive()) {
+              try {
+                controller.add(ChatMessageDto.fromJson(payload.newRecord));
+              } catch (error, stack) {
+                controller.addError(error, stack);
+              }
             }
           },
         );
-
     controller.onListen = () {
-      channel.subscribe();
+      channel.subscribe((status, error) {
+        subscribed = status == RealtimeSubscribeStatus.subscribed;
+        // Every successful join closes the initial fetch/subscribe gap and
+        // catches up inserts missed during a disconnected interval.
+        if (status == RealtimeSubscribeStatus.subscribed) {
+          synchronize();
+        }
+        final failure = _subscriptionFailure(status, error);
+        if (failure != null && getActive()) controller.addError(failure);
+      });
+      // Normal delivery is event-driven. Only degraded channels need polling;
+      // every successful rejoin already reconciles missed persisted messages.
+      timer = Timer.periodic(const Duration(seconds: 30), (_) {
+        if (!subscribed) synchronize();
+      });
     };
     controller.onCancel = () async {
+      cancelled = true;
+      timer?.cancel();
       await _supabase.removeChannel(channel);
-      await controller.close();
     };
-
     return controller.stream;
   }
 
   @override
   Future<void> sendTypingIndicator(String conversationId, bool isTyping) async {
     final profileId = _currentAuthUserId();
-    final channel = _supabase.channel(
-      'chat-typing:$conversationId',
-      opts: const RealtimeChannelConfig(private: true),
-    );
+    final channel = _typingChannels['$profileId:$conversationId'];
+    // Reuse the open thread's private channel; typing must not create a new
+    // channel and HTTP broadcast request for every keystroke/idle transition.
+    if (channel == null) return;
     await channel.sendBroadcastMessage(
       event: 'typing.changed',
       payload: {
@@ -288,14 +474,18 @@ class ChatRemoteDatasource implements ChatDataSource {
         'is_typing': isTyping,
       },
     );
-    await _supabase.removeChannel(channel);
   }
 
   @override
   Stream<ChatTypingEventEntity> subscribeToTypingIndicators(
     String conversationId,
   ) {
-    final currentProfileId = _currentAuthUserId();
+    final currentProfileId = _supabase.auth.currentUser?.id;
+    if (currentProfileId == null) {
+      return Stream.error(StateError('User is not authenticated'));
+    }
+    final key = '$currentProfileId:$conversationId';
+    var cancelled = false;
     late final RealtimeChannel channel;
     final controller = StreamController<ChatTypingEventEntity>();
 
@@ -320,7 +510,9 @@ class ChatRemoteDatasource implements ChatDataSource {
               return;
             }
 
-            if (controller.isClosed) {
+            if (cancelled ||
+                controller.isClosed ||
+                _supabase.auth.currentUser?.id != currentProfileId) {
               return;
             }
 
@@ -331,11 +523,13 @@ class ChatRemoteDatasource implements ChatDataSource {
         );
 
     controller.onListen = () {
+      _typingChannels[key] = channel;
       channel.subscribe();
     };
     controller.onCancel = () async {
+      cancelled = true;
+      if (identical(_typingChannels[key], channel)) _typingChannels.remove(key);
       await _supabase.removeChannel(channel);
-      await controller.close();
     };
 
     return controller.stream;

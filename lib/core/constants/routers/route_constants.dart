@@ -32,6 +32,13 @@ class RouteConstants {
   static const String settings = '/settings';
   static const String answerFeedback = '/settings/answer-feedback';
   static const String subscription = '/subscription';
+  static const String affiliateHub = '/rewards';
+  static const String affiliateDashboard = '/rewards/affiliate';
+  static const String cashbackDashboard = '/rewards/cashback';
+  static const String affiliateWithdrawals = '/rewards/withdrawals';
+  static const String walletLedger = '/rewards/ledger';
+  static const String affiliateTerms = '/rewards/terms';
+  static const String adminAffiliate = '/admin/affiliate';
   static const String mfaSettings = '/settings/two-factor';
   static const String paymentStatus = '/payment-status';
   static const String notifications = '/notifications';

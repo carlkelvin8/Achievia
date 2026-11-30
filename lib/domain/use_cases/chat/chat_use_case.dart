@@ -14,6 +14,12 @@ class ChatUseCase {
 
   ChatUseCase(this.repository);
 
+  Stream<ChatMessageEntity?> subscribeToInbox() =>
+      repository.subscribeToInbox();
+  Future<Map<String, int>> getUnreadCounts() => repository.getUnreadCounts();
+  Future<void> markRead(String conversationId, String messageId) =>
+      repository.markRead(conversationId, messageId);
+
   Future<List<ChatConversationEntity>> getConversations() async {
     return await repository.getConversations();
   }
@@ -41,13 +47,24 @@ class ChatUseCase {
 
   Future<ChatMessageEntity> sendMessage(
     String conversationId,
-    String body,
-  ) async {
-    return await repository.sendMessage(conversationId, body);
+    String body, {
+    String? messageId,
+  }) async {
+    return await repository.sendMessage(
+      conversationId,
+      body,
+      messageId: messageId,
+    );
   }
 
-  Stream<ChatMessageEntity> subscribeToMessages(String conversationId) {
-    return repository.subscribeToMessages(conversationId);
+  Stream<ChatMessageEntity> subscribeToMessages(
+    String conversationId, {
+    void Function()? onSynchronize,
+  }) {
+    return repository.subscribeToMessages(
+      conversationId,
+      onSynchronize: onSynchronize,
+    );
   }
 
   Future<void> sendTypingIndicator(String conversationId, bool isTyping) async {

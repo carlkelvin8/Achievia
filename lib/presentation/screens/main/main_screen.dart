@@ -1,3 +1,4 @@
+import 'package:achievia/presentation/provider/chat/chat_inbox_provider.dart';
 import 'dart:async';
 
 import 'package:achievia/const.dart';
@@ -195,6 +196,7 @@ class _MainScreenState extends ConsumerState<MainScreen> {
           ),
           bottomNavigationBar: AppBottomNavBar(
             currentIndex: currentIndex,
+            unreadMessageCount: ref.watch(chatUnreadTotalProvider),
             onTap: _onTabTapped,
           ),
         ),

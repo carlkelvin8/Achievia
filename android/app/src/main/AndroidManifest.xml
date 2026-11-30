@@ -36,6 +36,9 @@
                 <data
                     android:scheme="achievia"
                     android:host="callback" />
+                <data
+                    android:scheme="achievia"
+                    android:host="referral" />
             </intent-filter>
 
         </activity>

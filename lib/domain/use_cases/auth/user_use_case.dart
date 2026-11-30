@@ -16,6 +16,8 @@ class UserUseCase {
   Future<SignupResult> getSignup(UserEntity entity) async =>
       await impl.signUpRepository(entity);
 
+  Future<bool> signInWithGoogle() async => await impl.signInWithGoogle();
+
   Future<UserEntity> getProfile(String token) async =>
       await impl.getProfile(token);
 

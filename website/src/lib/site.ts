@@ -20,7 +20,7 @@ export const NAV = [
   { href: "#faq", label: "FAQs" },
 ];
 
-// Source of truth: supabase/proposed/20261014000000_paymongo_payments.sql (billing_plans)
+// Source of truth: supabase/migrations/20261129000000_paymongo_payments.sql (billing_plans)
 export const PLANS = [
   { code: "sub_1m", label: "1 Month", months: 1, price: 299 },
   { code: "sub_3m", label: "3 Months", months: 3, price: 599 },

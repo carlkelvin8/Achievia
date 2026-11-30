@@ -17,6 +17,15 @@ class ChatRepositoryImpl implements ChatRepository {
   ChatRepositoryImpl(this.datasource);
 
   @override
+  Stream<ChatMessageEntity?> subscribeToInbox() =>
+      datasource.subscribeToInbox().map((dto) => dto?.toEntity());
+  @override
+  Future<Map<String, int>> getUnreadCounts() => datasource.getUnreadCounts();
+  @override
+  Future<void> markRead(String conversationId, String messageId) =>
+      datasource.markRead(conversationId, messageId);
+
+  @override
   Future<List<ChatConversationEntity>> getConversations() async {
     final dtos = await datasource.getConversations();
     return dtos.map((dto) => dto.toEntity()).toList();
@@ -54,16 +63,24 @@ class ChatRepositoryImpl implements ChatRepository {
   @override
   Future<ChatMessageEntity> sendMessage(
     String conversationId,
-    String body,
-  ) async {
-    final dto = await datasource.sendMessage(conversationId, body);
+    String body, {
+    String? messageId,
+  }) async {
+    final dto = await datasource.sendMessage(
+      conversationId,
+      body,
+      messageId: messageId,
+    );
     return dto.toEntity();
   }
 
   @override
-  Stream<ChatMessageEntity> subscribeToMessages(String conversationId) {
+  Stream<ChatMessageEntity> subscribeToMessages(
+    String conversationId, {
+    void Function()? onSynchronize,
+  }) {
     return datasource
-        .subscribeToMessages(conversationId)
+        .subscribeToMessages(conversationId, onSynchronize: onSynchronize)
         .map((dto) => dto.toEntity());
   }
 

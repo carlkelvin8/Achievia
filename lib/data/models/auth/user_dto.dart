@@ -41,6 +41,8 @@ class UserDto {
   final String? birthDate;
   @JsonKey(name: 'full_address')
   final String? fullAddress;
+  @JsonKey(name: 'referral_code')
+  final String? referralCode;
   UserDto({
     this.id,
     this.firstName,
@@ -64,6 +66,7 @@ class UserDto {
     this.dateOfExamination,
     this.birthDate,
     this.fullAddress,
+    this.referralCode,
   });
 
   Map<String, dynamic> toJson() => _$UserDtoToJson(this);
@@ -89,6 +92,7 @@ class UserDto {
     dateOfExamination: entity.dateOfExamination,
     birthDate: entity.birthDate,
     fullAddress: entity.fullAddress,
+    referralCode: entity.referralCode,
   );
 
   UserEntity toEntity() => UserEntity(

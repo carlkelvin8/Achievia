@@ -1,16 +1,19 @@
+import 'package:achievia/presentation/provider/chat/chat_inbox_provider.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:achievia/core/constants/routers/route_constants.dart';
 import 'package:achievia/core/utils/time_ago_formatter.dart';
 import 'package:achievia/domain/entities/api/chat/chat_conversation_entity.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-class MessageListItem extends StatelessWidget {
+class MessageListItem extends ConsumerWidget {
   final List<ChatConversationEntity> conversations;
 
   const MessageListItem({super.key, required this.conversations});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final unreadCounts = ref.watch(chatDisplayedUnreadCountsProvider);
     if (conversations.isEmpty) {
       return Center(
         child: Text(
@@ -27,9 +30,15 @@ class MessageListItem extends StatelessWidget {
       separatorBuilder: (context, index) => const Divider(height: 1),
       itemBuilder: (context, index) {
         final conversation = conversations[index];
+        final unread = unreadCounts[conversation.id] ?? 0;
         final latestMessage = conversation.latestMessage?.trim();
 
         return ListTile(
+          tileColor: unread > 0
+              ? Theme.of(
+                  context,
+                ).colorScheme.primaryContainer.withValues(alpha: 0.25)
+              : null,
           leading: CircleAvatar(
             backgroundColor: Theme.of(
               context,
@@ -52,15 +61,15 @@ class MessageListItem extends StatelessWidget {
           ),
           title: Text(
             conversation.title,
-            style: Theme.of(
-              context,
-            ).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w500),
+            style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+              fontWeight: unread > 0 ? FontWeight.w700 : FontWeight.w500,
+            ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
           subtitle: Text(
             latestMessage == null || latestMessage.isEmpty
-                ? 'No messages yet'
+                ? 'Open conversation'
                 : latestMessage,
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
               color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -68,14 +77,21 @@ class MessageListItem extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
-          trailing: conversation.lastMessageAt == null
-              ? null
-              : Text(
+          trailing: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              if (conversation.lastMessageAt != null)
+                Text(
                   TimeAgoFormatter.format(conversation.lastMessageAt!),
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
+                  style: Theme.of(context).textTheme.bodySmall,
                 ),
+              if (unread > 0) ...[
+                const SizedBox(height: 4),
+                Badge.count(count: unread),
+              ],
+            ],
+          ),
           onTap: () {
             context.push(RouteConstants.chatThread, extra: conversation);
           },

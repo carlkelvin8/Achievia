@@ -1,12 +1,15 @@
 import 'package:achievia/core/constants/routers/route_constants.dart';
 import 'package:achievia/core/utils/helpers.dart';
+import 'package:achievia/core/utils/name_capitalization_formatter.dart';
 import 'package:achievia/core/utils/snack_bar_utils.dart';
+import 'package:achievia/presentation/provider/affiliate/affiliate_provider.dart';
 import 'package:achievia/presentation/provider/auth/event/auth_state_provider.dart';
 import 'package:achievia/presentation/widgets/buttons/google_sign_in_button.dart';
 import 'package:achievia/presentation/widgets/buttons/reusable_button.dart';
 import 'package:achievia/presentation/widgets/dividers/auth_divider.dart';
 import 'package:achievia/presentation/widgets/forms/birthday_field.dart';
 import 'package:achievia/presentation/widgets/forms/school_picker_field.dart';
+import 'package:achievia/presentation/widgets/forms/philippine_address_fields.dart';
 import 'package:achievia/presentation/widgets/inputs/reusable_form_field.dart';
 import 'package:achievia/presentation/widgets/placeholder_gestures/placeholder_gesture.dart';
 import 'package:flutter/gestures.dart';
@@ -25,8 +28,63 @@ class _SignupFormState extends ConsumerState<SignupForm> {
   bool agreedToTerms = false;
   bool _isPasswordVisible = false;
   bool _isConfirmPasswordVisible = false;
+  bool _checkingReferral = false;
+  String? _referralStatusText;
+  bool? _referralValid;
 
   final _formKey = GlobalKey<FormState>();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final pending = ref.read(pendingReferralCodeProvider);
+      final ctrl = ref.read(loginFormProvider.notifier).referralCodeController;
+      if (pending != null && ctrl.text.isEmpty) {
+        ctrl.text = pending;
+      }
+    });
+  }
+
+  Future<void> _verifyReferralCode() async {
+    final code = ref
+        .read(loginFormProvider.notifier)
+        .referralCodeController
+        .text
+        .trim()
+        .toUpperCase();
+    if (code.isEmpty) {
+      setState(() {
+        _referralStatusText = null;
+        _referralValid = null;
+      });
+      return;
+    }
+    setState(() => _checkingReferral = true);
+    try {
+      final res = await ref
+          .read(affiliateRepositoryProvider)
+          .validateReferralCode(code);
+      if (!mounted) return;
+      setState(() {
+        _referralValid = res.valid;
+        _referralStatusText = res.valid
+            ? 'Referral code verified.'
+            : (res.reason == 'program_disabled'
+                  ? 'Affiliate program is currently paused.'
+                  : 'Referral code not found.');
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _referralValid = false;
+        _referralStatusText = 'Could not verify code right now.';
+      });
+    } finally {
+      if (mounted) setState(() => _checkingReferral = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -40,6 +98,7 @@ class _SignupFormState extends ConsumerState<SignupForm> {
           ReusableField(
             hintText: 'First Name',
             controller: loginNotifier.firstNameController,
+            inputFormatters: const [NameCapitalizationFormatter()],
             validator: (val) =>
                 validate('First Name', val, loginNotifier.firstNameController),
           ),
@@ -48,6 +107,7 @@ class _SignupFormState extends ConsumerState<SignupForm> {
           ReusableField(
             hintText: 'Middle Name',
             controller: loginNotifier.middleNameController,
+            inputFormatters: const [NameCapitalizationFormatter()],
             validator: (val) => validate(
               'Middle Name',
               val,
@@ -59,6 +119,7 @@ class _SignupFormState extends ConsumerState<SignupForm> {
           ReusableField(
             hintText: 'Surname',
             controller: loginNotifier.lastNameController,
+            inputFormatters: const [NameCapitalizationFormatter()],
             validator: (val) =>
                 validate('Surname', val, loginNotifier.lastNameController),
           ),
@@ -69,10 +130,11 @@ class _SignupFormState extends ConsumerState<SignupForm> {
             onPicked: (date) => loginNotifier.birthDate = date,
             validator: (val) {
               if ((val ?? '').trim().isEmpty) return 'Birthday is required';
-              final birth = loginNotifier.birthDate;
-              if (birth != null &&
-                  LoginNotifier.ageOn(birth, DateTime.now()) <
-                      BirthdayField.minimumAge) {
+              final birth = BirthdayField.parse(val ?? '');
+              if (birth == null) return 'Enter a valid date as MM/DD/YYYY';
+              loginNotifier.birthDate = birth;
+              if (LoginNotifier.ageOn(birth, DateTime.now()) <
+                  BirthdayField.minimumAge) {
                 return 'You must be at least 18 years old to use Achievia';
               }
               return null;
@@ -101,12 +163,7 @@ class _SignupFormState extends ConsumerState<SignupForm> {
           ),
           const SizedBox(height: 10),
 
-          ReusableField(
-            hintText: 'Barangay, City/Municipality, Province',
-            controller: loginNotifier.addressController,
-            validator: (val) =>
-                validate('Address', val, loginNotifier.addressController),
-          ),
+          PhilippineAddressFields(controller: loginNotifier.addressController),
           const SizedBox(height: 10),
 
           ReusableField(
@@ -168,6 +225,38 @@ class _SignupFormState extends ConsumerState<SignupForm> {
             controller: loginNotifier.confirmPasswordControllerSignup,
             isObscure: !_isConfirmPasswordVisible,
           ),
+          const SizedBox(height: 10),
+          ReusableField(
+            hintText: 'Referral Code (Optional)',
+            controller: loginNotifier.referralCodeController,
+            suffixIcon: TextButton(
+              key: const ValueKey('signup-verify-referral'),
+              onPressed: _checkingReferral ? null : _verifyReferralCode,
+              child: _checkingReferral
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Verify'),
+            ),
+          ),
+          if (_referralStatusText != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4, left: 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  _referralStatusText!,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: _referralValid == true
+                        ? Colors.green.shade700
+                        : Theme.of(context).colorScheme.error,
+                  ),
+                ),
+              ),
+            ),
           const SizedBox(height: 16),
           _TermsAgreement(
             value: agreedToTerms,
@@ -226,8 +315,21 @@ class _SignupFormState extends ConsumerState<SignupForm> {
           const AuthDivider(),
           const SizedBox(height: 16),
           GoogleSignInButton(
-            onPressed: () {
-              AppToast.showInfo(context, 'Google sign in is a design preview.');
+            onPressed: () async {
+              final started = await loginNotifier.signInWithGoogle();
+              if (!context.mounted) return;
+              if (!started) {
+                AppToast.showError(
+                  context,
+                  ref.read(loginFormProvider).errorMessage ??
+                      'Unable to start Google sign in.',
+                );
+                return;
+              }
+              AppToast.showInfo(
+                context,
+                'Finish signing in with Google in your browser.',
+              );
             },
           ),
           const SizedBox(height: 20),

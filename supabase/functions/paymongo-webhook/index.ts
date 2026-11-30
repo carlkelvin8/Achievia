@@ -13,9 +13,15 @@
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { loadPaymentConfig } from '../_shared/config.ts';
-import { handlePaymongoWebhook } from '../_shared/paymongo.ts';
+import {
+  PaymongoPaymentProvider,
+  processNormalizedPaymentEvent,
+} from '../_shared/payment_provider.ts';
 
 Deno.serve(async (request: Request) => {
+  if (request.method !== 'POST') {
+    return json(405, { error: 'method_not_allowed' });
+  }
   let config;
   try {
     config = loadPaymentConfig((name) => Deno.env.get(name));
@@ -44,18 +50,26 @@ Deno.serve(async (request: Request) => {
     return json(413, { error: 'payload_too_large' });
   }
 
-  const result = await handlePaymongoWebhook(
-    {
-      method: request.method,
-      rawBody,
-      signature: request.headers.get('Paymongo-Signature'),
+  const provider = new PaymongoPaymentProvider({
+    mode: config.mode,
+    webhookSecret: config.webhookSecret,
+    async createGatewaySession() {
+      throw new Error('not_used_in_webhook');
     },
-    {
-      mode: config.mode,
-      secret: config.webhookSecret,
-      nowSeconds: Math.floor(Date.now() / 1000),
-      toleranceSeconds: config.toleranceSeconds,
-      log: (message) => console.log(message),
+  });
+
+  const verified = await provider.verifyAndNormalizeWebhook({
+    rawBody,
+    signatureHeader: request.headers.get('Paymongo-Signature'),
+    nowSeconds: Math.floor(Date.now() / 1000),
+    toleranceSeconds: config.toleranceSeconds,
+  });
+  if (!verified.ok) {
+    return json(verified.status, { error: verified.error });
+  }
+
+  try {
+    const result = await processNormalizedPaymentEvent(verified.event, {
       async fulfill(args) {
         const { data, error } = await admin.rpc('fulfill_payment', {
           p_event_id: args.eventId,
@@ -64,7 +78,7 @@ Deno.serve(async (request: Request) => {
           p_session_id: args.sessionId,
           p_reference: args.reference,
           p_payment_id: args.paymentId,
-          p_amount: args.amount,
+          p_amount: args.amountCentavos,
           p_currency: args.currency,
           p_payment_status: args.paymentStatus,
           p_payment_method: args.paymentMethod,
@@ -90,16 +104,19 @@ Deno.serve(async (request: Request) => {
           p_livemode: args.livemode,
           p_payment_id: args.paymentId,
           p_resource_id: args.resourceId,
-          p_amount: args.amount,
+          p_amount: args.amountCentavos,
           p_currency: args.currency,
           p_occurred_at: args.occurredAt,
         });
         if (error) throw new Error(error.message);
         return String(data?.outcome ?? 'unknown');
       },
-    },
-  );
-  return json(result.status, result.body);
+    });
+    return json(result.status, { outcome: result.outcome });
+  } catch (error) {
+    console.error('webhook processing error', String(error));
+    return json(500, { error: 'processing_failed' });
+  }
 });
 
 async function readBoundedBody(request: Request, maxBytes: number): Promise<string> {

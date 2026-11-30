@@ -9,6 +9,7 @@ import 'package:achievia/presentation/widgets/settings/text_size_settings_sectio
 import 'package:achievia/presentation/widgets/settings/sleep_time_settings_section.dart';
 import 'package:achievia/presentation/widgets/settings/legal_settings_section.dart';
 import 'package:achievia/presentation/widgets/settings/logout_settings_section.dart';
+import 'package:achievia/presentation/widgets/settings/affiliate_settings_section.dart';
 import 'package:achievia/presentation/widgets/settings/subscription_settings_section.dart';
 import 'package:achievia/presentation/widgets/settings/mfa_settings_section.dart';
 import 'package:achievia/presentation/widgets/settings/app_lock_settings_section.dart';
@@ -48,6 +49,9 @@ class SettingsScreen extends ConsumerWidget {
 
             // Subscription and purchases
             SubscriptionSettingsSection(),
+
+            // Affiliate, Cashback & Wallet
+            AffiliateSettingsSection(),
 
             // Two-factor authentication
             MfaSettingsSection(),

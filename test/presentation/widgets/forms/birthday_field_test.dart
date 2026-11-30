@@ -12,9 +12,13 @@ void main() {
     expect(LoginNotifier.ageOn(DateTime(2026, 6, 1), DateTime(2026, 5, 1)), 0);
   });
 
-  test('the date is stored as yyyy-MM-dd and shown readably', () {
+  test('the date is stored as yyyy-MM-dd and formatted for entry', () {
     expect(LoginNotifier.isoDate(DateTime(2000, 1, 5)), '2000-01-05');
-    expect(BirthdayField.format(DateTime(2000, 1, 15)), 'January 15, 2000');
+    expect(BirthdayField.format(DateTime(2000, 1, 15)), '01/15/2000');
+    expect(BirthdayField.formatDigits('01052005'), '01/05/2005');
+    expect(BirthdayField.parse('01052005'), DateTime(2005, 1, 5));
+    expect(BirthdayField.parse('02/30/2000'), isNull);
+    expect(BirthdayField.parse('13/15/2000'), isNull);
   });
 
   testWidgets('picking a date fills the field and reports it', (t) async {
@@ -35,9 +39,9 @@ void main() {
         ),
       ),
     );
-    expect(find.text('Birthday'), findsOneWidget);
+    expect(find.text('MM/DD/YYYY'), findsOneWidget);
 
-    await t.tap(find.byKey(const ValueKey('birthday-field')));
+    await t.tap(find.byTooltip('Choose birthday from calendar'));
     await t.pumpAndSettle();
     expect(find.text('Select your birthday'), findsOneWidget);
     expect(find.text('Cancel'), findsOneWidget);
@@ -47,7 +51,7 @@ void main() {
     await t.tap(find.text('Confirm'));
     await t.pumpAndSettle();
     expect(picked, DateTime(2006, 10, 15));
-    expect(controller.text, 'October 15, 2006');
+    expect(controller.text, '10/15/2006');
   });
 
   testWidgets('the calendar stops at the 18th birthday', (t) async {
@@ -65,7 +69,7 @@ void main() {
       ),
     );
 
-    await t.tap(find.byKey(const ValueKey('birthday-field')));
+    await t.tap(find.byTooltip('Choose birthday from calendar'));
     await t.pumpAndSettle();
 
     final picker = t.widget<DatePickerDialog>(find.byType(DatePickerDialog));
@@ -88,7 +92,7 @@ void main() {
         ),
       ),
     );
-    await t.tap(find.byKey(const ValueKey('birthday-field')));
+    await t.tap(find.byTooltip('Choose birthday from calendar'));
     await t.pumpAndSettle();
     await t.tap(find.text('Cancel'));
     await t.pumpAndSettle();

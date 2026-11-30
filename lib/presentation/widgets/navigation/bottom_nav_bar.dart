@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 
 class AppBottomNavBar extends StatelessWidget {
   final int currentIndex;
+  final int unreadMessageCount;
   final Function(int) onTap;
 
   const AppBottomNavBar({
     super.key,
     required this.currentIndex,
+    this.unreadMessageCount = 0,
     required this.onTap,
   });
 
@@ -81,12 +83,16 @@ class AppBottomNavBar extends StatelessWidget {
             SizedBox(
               width: 24,
               height: 24,
-              child: Icon(
-                icon,
-                color: isSelected
-                    ? Theme.of(context).colorScheme.primary
-                    : Theme.of(context).colorScheme.onSurfaceVariant,
-                size: 24,
+              child: Badge.count(
+                count: unreadMessageCount,
+                isLabelVisible: index == 1 && unreadMessageCount > 0,
+                child: Icon(
+                  icon,
+                  color: isSelected
+                      ? Theme.of(context).colorScheme.primary
+                      : Theme.of(context).colorScheme.onSurfaceVariant,
+                  size: 24,
+                ),
               ),
             ),
             const SizedBox(height: 4),

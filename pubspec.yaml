@@ -58,6 +58,8 @@ dependencies:
   image_picker: ^1.2.3
 
 dev_dependencies:
+  integration_test:
+    sdk: flutter
   flutter_test:
     sdk: flutter
 

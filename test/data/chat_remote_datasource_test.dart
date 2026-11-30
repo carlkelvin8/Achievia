@@ -22,7 +22,15 @@ void main() {
     final client = SupabaseClient(
       'https://example.test',
       'test-key',
-      httpClient: MockClient(handler),
+      httpClient: MockClient((request) async {
+        final response = await handler(request);
+        return http.Response.bytes(
+          response.bodyBytes,
+          response.statusCode,
+          request: request,
+          headers: {'content-type': 'application/json', ...response.headers},
+        );
+      }),
       authOptions: const AuthClientOptions(autoRefreshToken: false),
     );
     await client.auth.recoverSession(
@@ -112,25 +120,164 @@ void main() {
     );
   });
 
-  test('loads newest page and returns chronological messages', () async {
-    final client = await clientFor((request) async {
-      expect(
-        request.url.queryParameters['order'],
-        startsWith('created_at.desc'),
+  test(
+    'loads every history page in chronological order with a stable cursor',
+    () async {
+      var pages = 0;
+      final client = await clientFor((request) async {
+        if (request.url.path.endsWith('/chat_members')) {
+          expect(request.url.queryParameters['profile_id'], 'eq.$userId');
+          expect(
+            request.url.queryParameters['conversation_id'],
+            'eq.$conversationId',
+          );
+          return http.Response(
+            jsonEncode([
+              {'conversation_id': conversationId},
+            ]),
+            200,
+          );
+        }
+        expect(
+          request.url.queryParameters['conversation_id'],
+          'eq.$conversationId',
+        );
+        expect(
+          request.url.queryParameters['order'],
+          'created_at.asc.nullslast,id.asc.nullslast',
+        );
+        expect(request.url.queryParameters['limit'], '500');
+        pages++;
+        // Simulate a server row cap smaller than the requested page size.
+        if (pages == 1) {
+          return http.Response(jsonEncode([message(101), message(102)]), 200);
+        }
+        expect(request.url.queryParameters['or'], contains('id.gt.102'));
+        return http.Response('[]', 200);
+      });
+      final rows = await ChatRemoteDatasource(
+        client: client,
+      ).getMessages(conversationId);
+      expect(rows.map((row) => row.id), ['101', '102']);
+      expect(pages, 2);
+    },
+  );
+
+  test(
+    'history longer than the server row cap is loaded without gaps',
+    () async {
+      var offset = 0;
+      final client = await clientFor((request) async {
+        if (request.url.path.endsWith('/chat_members')) {
+          return http.Response(
+            jsonEncode([
+              {'conversation_id': conversationId},
+            ]),
+            200,
+          );
+        }
+        if (offset > 0) {
+          expect(
+            request.url.queryParameters['or'],
+            contains('id.gt.${offset.toString().padLeft(4, '0')}'),
+          );
+        }
+        final end = (offset + 250).clamp(0, 1050);
+        final rows = [
+          for (var i = offset + 1; i <= end; i++)
+            {...message(i), 'id': i.toString().padLeft(4, '0')},
+        ];
+        offset = end;
+        return http.Response(jsonEncode(rows), 200);
+      });
+      final rows = await ChatRemoteDatasource(
+        client: client,
+      ).getMessages(conversationId);
+      expect(rows, hasLength(1050));
+      expect(rows.map((m) => m.id).toSet(), hasLength(1050));
+      expect(rows.first.id, '0001');
+      expect(rows.last.id, '1050');
+    },
+  );
+
+  test(
+    'denied membership is an error rather than a false empty history',
+    () async {
+      var calls = 0;
+      final client = await clientFor((request) async {
+        calls++;
+        expect(request.url.path, endsWith('/chat_members'));
+        return http.Response('[]', 200);
+      });
+      await expectLater(
+        ChatRemoteDatasource(client: client).getMessages(conversationId),
+        throwsStateError,
       );
-      expect(request.url.queryParameters['limit'], '100');
-      return http.Response(
-        jsonEncode([message(102), message(101)]),
-        200,
-        request: request,
-        headers: {'content-type': 'application/json'},
-      );
-    });
-    final rows = await ChatRemoteDatasource(
-      client: client,
-    ).getMessages(conversationId);
-    expect(rows.map((row) => row.id), ['101', '102']);
-  });
+      expect(calls, 1);
+    },
+  );
+
+  test(
+    'read receipt sends a displayed message ID, not the client clock',
+    () async {
+      final client = await clientFor((request) async {
+        expect(request.url.path, endsWith('/rpc/mark_chat_read'));
+        expect(jsonDecode(request.body), {
+          'p_conversation_id': conversationId,
+          'p_message_id': 'm1',
+        });
+        return http.Response('', 204);
+      });
+      await ChatRemoteDatasource(client: client).markRead(conversationId, 'm1');
+    },
+  );
+
+  test(
+    'unread counts are decoded from the authoritative database response',
+    () async {
+      final client = await clientFor((request) async {
+        expect(request.url.path, endsWith('/rpc/get_chat_unread_counts'));
+        return http.Response(
+          jsonEncode([
+            {'conversation_id': conversationId, 'unread_count': 3},
+          ]),
+          200,
+        );
+      });
+      expect(await ChatRemoteDatasource(client: client).getUnreadCounts(), {
+        conversationId: 3,
+      });
+    },
+  );
+
+  test(
+    'retry of a committed message returns the same owned row after conflict',
+    () async {
+      var calls = 0;
+      final client = await clientFor((request) async {
+        calls++;
+        if (request.method == 'POST') {
+          expect(jsonDecode(request.body)['id'], '1');
+          return http.Response(
+            jsonEncode({'code': '23505', 'message': 'duplicate key'}),
+            409,
+          );
+        }
+        expect(request.url.queryParameters['id'], 'eq.1');
+        expect(request.url.queryParameters['sender_id'], 'eq.$userId');
+        expect(
+          request.url.queryParameters['conversation_id'],
+          'eq.$conversationId',
+        );
+        return http.Response(jsonEncode(message(1)), 200);
+      });
+      final row = await ChatRemoteDatasource(
+        client: client,
+      ).sendMessage(conversationId, 'Message 1', messageId: '1');
+      expect(row.id, '1');
+      expect(calls, 2);
+    },
+  );
 
   test(
     'successful message insert has no fallible follow-up write or broadcast',

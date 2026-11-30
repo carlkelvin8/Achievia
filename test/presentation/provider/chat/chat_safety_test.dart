@@ -21,8 +21,10 @@ class _FakeChatUseCase implements ChatUseCase {
       const [];
 
   @override
-  Stream<ChatMessageEntity> subscribeToMessages(String conversationId) =>
-      const Stream.empty();
+  Stream<ChatMessageEntity> subscribeToMessages(
+    String conversationId, {
+    void Function()? onSynchronize,
+  }) => const Stream.empty();
 
   @override
   Stream<ChatTypingEventEntity> subscribeToTypingIndicators(
@@ -69,8 +71,9 @@ class _FakeChatUseCase implements ChatUseCase {
   @override
   Future<ChatMessageEntity> sendMessage(
     String conversationId,
-    String body,
-  ) async {
+    String body, {
+    String? messageId,
+  }) async {
     throw sendError!;
   }
 

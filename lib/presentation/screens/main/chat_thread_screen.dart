@@ -1,26 +1,174 @@
+import 'dart:async';
+
 import 'package:achievia/core/utils/snack_bar_utils.dart';
 import 'package:achievia/domain/entities/api/chat/chat_conversation_entity.dart';
 import 'package:achievia/domain/entities/api/chat/chat_message_entity.dart';
 import 'package:achievia/presentation/provider/chat/chat_provider.dart';
+import 'package:achievia/presentation/provider/chat/chat_inbox_provider.dart';
 import 'package:achievia/presentation/widgets/chat/chat_bubble.dart';
 import 'package:achievia/presentation/widgets/chat/chat_composer.dart';
 import 'package:achievia/presentation/widgets/chat/chat_report_dialog.dart';
 import 'package:achievia/presentation/widgets/placeholder_gestures/dialog_builder.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:achievia/presentation/provider/auth/account_scope.dart';
 
-class ChatThreadScreen extends ConsumerWidget {
+class ChatThreadScreen extends ConsumerStatefulWidget {
   final ChatConversationEntity conversation;
 
   const ChatThreadScreen({super.key, required this.conversation});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ChatThreadScreen> createState() => _ChatThreadScreenState();
+}
+
+class _ChatThreadScreenState extends ConsumerState<ChatThreadScreen> {
+  ChatConversationEntity get conversation => widget.conversation;
+  late final AppLifecycleListener _lifecycle;
+  late final VisibleChatNotifier _visibility;
+  Timer? _readRetry;
+  String? _acknowledgedMessageId;
+  bool _markingRead = false;
+  final _scrollController = ScrollController();
+  int _receiptGeneration = 0;
+  String? _receiptAccountId;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onScroll);
+    _visibility = ref.read(visibleChatProvider.notifier);
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        if (!mounted) return;
+        unawaited(
+          ref.read(chatThreadProvider(conversation.id).notifier).load(),
+        );
+        unawaited(_markVisibleRead());
+      },
+      onHide: _clearVisible,
+      onInactive: _clearVisible,
+    );
+  }
+
+  void _clearVisible() => _visibility.clear(conversation.id);
+
+  @override
+  void didUpdateWidget(covariant ChatThreadScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.conversation.id != conversation.id) {
+      _resetReceipts();
+      final oldId = oldWidget.conversation.id;
+      Future.microtask(() => _visibility.clear(oldId));
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _scrollController.hasClients) {
+          _scrollController.jumpTo(0);
+        }
+      });
+    }
+  }
+
+  void _resetReceipts() {
+    _receiptGeneration++;
+    _acknowledgedMessageId = null;
+    _markingRead = false;
+    _readRetry?.cancel();
+  }
+
+  void _onScroll() {
+    // The list is reversed: its minimum extent shows the latest message.
+    if (_scrollController.hasClients &&
+        _scrollController.offset <=
+            _scrollController.position.minScrollExtent + 1) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_markVisibleRead());
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _readRetry?.cancel();
+    _lifecycle.dispose();
+    _scrollController.dispose();
+    // Use the saved notifier: WidgetRef is already unsafe during disposal.
+    final id = conversation.id;
+    Future.microtask(() => _visibility.clear(id));
+    super.dispose();
+  }
+
+  Future<void> _markVisibleRead() async {
+    if (!mounted) return;
+    final accountId = ref.read(activeAccountIdProvider).value;
+    if (_receiptAccountId != accountId) {
+      _resetReceipts();
+      _receiptAccountId = accountId;
+    }
+    if (accountId == null) {
+      _clearVisible();
+      return;
+    }
+    final foreground = WidgetsBinding.instance.lifecycleState;
+    if (!(ModalRoute.isCurrentOf(context) ?? true) ||
+        (foreground != null && foreground != AppLifecycleState.resumed)) {
+      _clearVisible();
+      return;
+    }
+    ref.read(visibleChatProvider.notifier).setVisible(conversation.id);
+    final state = ref.read(chatThreadProvider(conversation.id));
+    if (_markingRead ||
+        !state.hasLoadedHistory ||
+        state.messages.isEmpty ||
+        !_scrollController.hasClients ||
+        _scrollController.offset >
+            _scrollController.position.minScrollExtent + 1) {
+      return;
+    }
+    final messageId = state.messages.last.id;
+    if (_acknowledgedMessageId == messageId) return;
+    _markingRead = true;
+    final generation = _receiptGeneration;
+    final conversationId = conversation.id;
+    bool isCurrent() =>
+        mounted &&
+        generation == _receiptGeneration &&
+        conversation.id == conversationId &&
+        ref.read(activeAccountIdProvider).value == accountId;
+    var succeeded = false;
+    try {
+      await ref.read(chatUseCaseProvider).markRead(conversationId, messageId);
+      if (!isCurrent()) return;
+      _acknowledgedMessageId = messageId;
+      succeeded = true;
+      ref.invalidate(chatUnreadCountsProvider);
+    } catch (_) {
+      // Keep the server's unread count until this receipt has really succeeded.
+      if (!isCurrent()) return;
+      _readRetry?.cancel();
+      if (mounted) {
+        _readRetry = Timer(
+          const Duration(seconds: 10),
+          () => unawaited(_markVisibleRead()),
+        );
+      }
+    } finally {
+      if (isCurrent()) {
+        _markingRead = false;
+        if (succeeded) unawaited(_markVisibleRead());
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Runs after the messages were rendered, never before a successful load.
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => unawaited(_markVisibleRead()),
+    );
     final provider = chatThreadProvider(conversation.id);
     final state = ref.watch(provider);
     final notifier = ref.read(provider.notifier);
-    final currentUserId = Supabase.instance.client.auth.currentUser?.id;
+    final currentUserId = ref.watch(activeAccountIdProvider).value;
 
     return Scaffold(
       appBar: AppBar(
@@ -95,7 +243,10 @@ class ChatThreadScreen extends ConsumerWidget {
             ),
           Expanded(
             child: _MessageList(
+              controller: _scrollController,
               isLoading: state.isLoading,
+              hasError: state.errorMessage != null,
+              hasLoadedHistory: state.hasLoadedHistory,
               messages: state.messages,
               currentUserId: currentUserId,
               onReportMessage: (message) =>
@@ -230,13 +381,19 @@ class _TypingIndicator extends StatelessWidget {
 }
 
 class _MessageList extends StatelessWidget {
+  final ScrollController controller;
   final bool isLoading;
+  final bool hasError;
+  final bool hasLoadedHistory;
   final List<ChatMessageEntity> messages;
   final String? currentUserId;
   final ValueChanged<ChatMessageEntity> onReportMessage;
 
   const _MessageList({
+    required this.controller,
     required this.isLoading,
+    required this.hasError,
+    required this.hasLoadedHistory,
     required this.messages,
     required this.currentUserId,
     required this.onReportMessage,
@@ -246,11 +403,11 @@ class _MessageList extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    if (isLoading && messages.isEmpty) {
+    if (isLoading && messages.isEmpty && !hasLoadedHistory) {
       return const Center(child: CircularProgressIndicator());
     }
 
-    if (messages.isEmpty) {
+    if (messages.isEmpty && hasLoadedHistory && !hasError) {
       return Center(
         child: Text(
           'No messages yet',
@@ -262,6 +419,7 @@ class _MessageList extends StatelessWidget {
     }
 
     return ListView.separated(
+      controller: controller,
       reverse: true,
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
       itemCount: messages.length,

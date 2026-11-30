@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:achievia/core/utils/billing_helpers.dart';
 import 'package:achievia/core/utils/mfa_helpers.dart';
+import 'package:achievia/core/utils/oauth_pending.dart';
+import 'package:achievia/presentation/provider/affiliate/affiliate_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:achievia/presentation/screens/auth/mfa_challenge_screen.dart';
 import 'package:achievia/presentation/screens/settings/mfa_settings_screen.dart';
 import 'package:achievia/presentation/screens/billing/payment_status_screen.dart';
@@ -46,7 +49,14 @@ import 'package:achievia/presentation/screens/screen_contents/contents/today_scr
 import 'package:achievia/presentation/screens/settings/pomodoro_timer/pomodoro_timer_screen.dart';
 import 'package:achievia/presentation/screens/settings/answer_feedback_screen.dart';
 import 'package:achievia/presentation/screens/settings/settings_screen.dart';
+import 'package:achievia/presentation/screens/admin/affiliate_admin_screen.dart';
 import 'package:achievia/presentation/screens/admin/daily_motivation_admin_screen.dart';
+import 'package:achievia/presentation/screens/affiliate/affiliate_dashboard_screen.dart';
+import 'package:achievia/presentation/screens/affiliate/affiliate_terms_screen.dart';
+import 'package:achievia/presentation/screens/affiliate/affiliate_wallet_hub_screen.dart';
+import 'package:achievia/presentation/screens/affiliate/cashback_dashboard_screen.dart';
+import 'package:achievia/presentation/screens/affiliate/wallet_ledger_screen.dart';
+import 'package:achievia/presentation/screens/affiliate/withdrawal_screen.dart';
 
 import 'package:app_links/app_links.dart';
 import 'package:flutter/material.dart';
@@ -62,6 +72,19 @@ GlobalKey<NavigatorState> get rootNavigatorKey => _rootNavigatorKey;
 final appRouterProvider = Provider<GoRouter>((ref) {
   final authRefresh = _GoRouterRefreshStream(
     Supabase.instance.client.auth.onAuthStateChange,
+    onReferralCodeCaptured: (code) {
+      ref.read(pendingReferralCodeProvider.notifier).setCode(code);
+    },
+    onApplyPendingReferral: (code, source) async {
+      try {
+        await ref
+            .read(affiliateRepositoryProvider)
+            .applyReferralCode(code, source: source);
+        ref.read(pendingReferralCodeProvider.notifier).clear();
+      } catch (_) {
+        // Non-fatal: already attributed, already purchased, or invalid code.
+      }
+    },
   );
 
   ref.onDispose(authRefresh.dispose);
@@ -265,6 +288,34 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (_, _) => const DailyMotivationAdminScreen(),
       ),
       GoRoute(
+        path: RouteConstants.affiliateHub,
+        builder: (_, _) => const AffiliateWalletHubScreen(),
+      ),
+      GoRoute(
+        path: RouteConstants.affiliateDashboard,
+        builder: (_, _) => const AffiliateDashboardScreen(),
+      ),
+      GoRoute(
+        path: RouteConstants.cashbackDashboard,
+        builder: (_, _) => const CashbackDashboardScreen(),
+      ),
+      GoRoute(
+        path: RouteConstants.affiliateWithdrawals,
+        builder: (_, _) => const WithdrawalScreen(),
+      ),
+      GoRoute(
+        path: RouteConstants.walletLedger,
+        builder: (_, _) => const WalletLedgerScreen(),
+      ),
+      GoRoute(
+        path: RouteConstants.affiliateTerms,
+        builder: (_, _) => const AffiliateTermsScreen(),
+      ),
+      GoRoute(
+        path: RouteConstants.adminAffiliate,
+        builder: (_, _) => const AffiliateAdminScreen(),
+      ),
+      GoRoute(
         path: RouteConstants.notifications,
         builder: (_, _) => const NotificationsScreen(),
       ),
@@ -389,6 +440,10 @@ String? _redirectForAuth(
     return RouteConstants.emailConfirmed;
   }
 
+  if (!isLoggedIn && authRefresh.consumePendingReferralNavigation()) {
+    return RouteConstants.signUp;
+  }
+
   return authRedirect(isLoggedIn: isLoggedIn, location: state.uri.path);
 }
 
@@ -425,14 +480,47 @@ Widget _missingQuestionBankRoute(BuildContext context) {
   );
 }
 
+final _referralCodePattern = RegExp(r'^[A-Za-z0-9]{6,16}$');
+
+/// Extracts a referral code from `achievia://referral?code=CODE` or
+/// `https://achievia.app/ref/CODE` (or `?ref=CODE`). Returns uppercase or null.
+String? parseReferralCodeFromUri(Uri uri) {
+  String? candidate;
+  if (uri.scheme == 'achievia' && uri.host == 'referral') {
+    candidate = uri.queryParameters['code'] ?? uri.queryParameters['ref'];
+  } else if (uri.scheme == 'https' &&
+      (uri.host == 'achievia.app' || uri.host == 'www.achievia.app')) {
+    if (uri.pathSegments.length >= 2 && uri.pathSegments.first == 'ref') {
+      candidate = uri.pathSegments[1];
+    } else {
+      candidate = uri.queryParameters['ref'] ?? uri.queryParameters['code'];
+    }
+  }
+  final normalized = candidate?.trim().toUpperCase();
+  if (normalized == null || !_referralCodePattern.hasMatch(normalized)) {
+    return null;
+  }
+  return normalized;
+}
+
 class _GoRouterRefreshStream extends ChangeNotifier {
+  static const _pendingReferralKey = 'pending_referral_code';
+
   late final StreamSubscription<AuthState> _authSubscription;
   late final StreamSubscription<Uri> _deeplinkSubscription;
+  final void Function(String code)? _onReferralCodeCaptured;
+  final Future<void> Function(String code, String source)? _onApplyPendingReferral;
   bool _emailConfirmationCallbackReceived = false;
   bool _shouldShowEmailConfirmed = false;
+  bool _pendingSignUpFromReferral = false;
   bool _isDisposed = false;
 
-  _GoRouterRefreshStream(Stream<AuthState> stream) {
+  _GoRouterRefreshStream(
+    Stream<AuthState> stream, {
+    void Function(String code)? onReferralCodeCaptured,
+    Future<void> Function(String code, String source)? onApplyPendingReferral,
+  }) : _onReferralCodeCaptured = onReferralCodeCaptured,
+       _onApplyPendingReferral = onApplyPendingReferral {
     // Supabase reports failed background token refreshes (for example while
     // offline) as stream errors; they must not surface as unhandled errors.
     _authSubscription = stream.listen(
@@ -448,6 +536,7 @@ class _GoRouterRefreshStream extends ChangeNotifier {
         debugPrint('Deep link error ignored: ${error.runtimeType}');
       },
     );
+    unawaited(_restorePendingReferral());
     unawaited(_readLatestDeepLink(appLinks));
   }
 
@@ -458,18 +547,88 @@ class _GoRouterRefreshStream extends ChangeNotifier {
     _emailConfirmationCallbackReceived = false;
   }
 
+  bool consumePendingReferralNavigation() {
+    if (!_pendingSignUpFromReferral) return false;
+    _pendingSignUpFromReferral = false;
+    return true;
+  }
+
+  Future<void> _restorePendingReferral() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString(_pendingReferralKey);
+      if (!_isDisposed && saved != null && _referralCodePattern.hasMatch(saved)) {
+        _onReferralCodeCaptured?.call(saved);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveAndMaybeApplyReferral(String code, String source) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_pendingReferralKey, code);
+    } catch (_) {}
+    if (_isDisposed) return;
+    _onReferralCodeCaptured?.call(code);
+
+    if (Supabase.instance.client.auth.currentSession != null) {
+      await _onApplyPendingReferral?.call(code, source);
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove(_pendingReferralKey);
+      } catch (_) {}
+    } else {
+      _pendingSignUpFromReferral = true;
+      notifyListeners();
+    }
+  }
+
   void _handleAuthState(AuthState state) {
     if (_isDisposed) return;
-    if (state.event == AuthChangeEvent.signedIn &&
-        state.session != null &&
-        _emailConfirmationCallbackReceived) {
-      _shouldShowEmailConfirmed = true;
+    if (state.event == AuthChangeEvent.signedIn && state.session != null) {
+      if (_emailConfirmationCallbackReceived) {
+        _shouldShowEmailConfirmed = true;
+      }
+      unawaited(_applyStoredReferralOnSignIn());
     }
     notifyListeners();
   }
 
+  Future<void> _applyStoredReferralOnSignIn() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString(_pendingReferralKey);
+      if (saved != null && _referralCodePattern.hasMatch(saved)) {
+        await _onApplyPendingReferral?.call(saved, 'oauth');
+        await prefs.remove(_pendingReferralKey);
+      }
+    } catch (_) {}
+  }
+
   void _handleDeepLink(Uri uri) {
-    if (_isDisposed || !_isAuthCallbackUri(uri)) {
+    if (_isDisposed) return;
+    final refCode = parseReferralCodeFromUri(uri);
+    if (refCode != null) {
+      unawaited(_saveAndMaybeApplyReferral(refCode, 'link'));
+      return;
+    }
+    if (!_isAuthCallbackUri(uri)) {
+      return;
+    }
+
+    // Supabase returns provider failures to the same callback URL. Clear the
+    // in-memory pending marker so a denied or cancelled attempt can be retried
+    // without treating the failure as email confirmation.
+    if (_isOAuthErrorUri(uri)) {
+      clearGoogleSignInPending();
+      return;
+    }
+
+    // A Google sign-in returns through the same callback. Supabase exchanges
+    // it and the signed-in redirect takes over, so this is not an email
+    // confirmation.
+    if (isGoogleSignInPending()) {
+      clearGoogleSignInPending();
       return;
     }
 
@@ -497,7 +656,22 @@ class _GoRouterRefreshStream extends ChangeNotifier {
     }
 
     return uri.queryParameters.containsKey('code') ||
-        uri.fragment.contains('access_token');
+        uri.fragment.contains('access_token') ||
+        _isOAuthErrorUri(uri);
+  }
+
+  bool _isOAuthErrorUri(Uri uri) {
+    if (uri.queryParameters.containsKey('error') ||
+        uri.queryParameters.containsKey('error_code')) {
+      return true;
+    }
+    try {
+      final fragmentParameters = Uri.splitQueryString(uri.fragment);
+      return fragmentParameters.containsKey('error') ||
+          fragmentParameters.containsKey('error_code');
+    } on FormatException {
+      return false;
+    }
   }
 
   @override

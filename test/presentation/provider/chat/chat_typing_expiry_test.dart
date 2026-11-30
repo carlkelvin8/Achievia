@@ -15,8 +15,10 @@ class _FakeChatUseCase implements ChatUseCase {
       const [];
 
   @override
-  Stream<ChatMessageEntity> subscribeToMessages(String conversationId) =>
-      const Stream.empty();
+  Stream<ChatMessageEntity> subscribeToMessages(
+    String conversationId, {
+    void Function()? onSynchronize,
+  }) => const Stream.empty();
 
   @override
   Stream<ChatTypingEventEntity> subscribeToTypingIndicators(
