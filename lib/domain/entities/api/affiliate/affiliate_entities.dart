@@ -99,7 +99,7 @@ class ProgramSettings {
       defaultCommissionType: json['default_commission_type'] == 'fixed'
           ? CommissionType.fixed
           : CommissionType.percentage,
-      defaultCommissionBps: _asInt(json['default_commission_bps'], 1000),
+      defaultCommissionBps: _asInt(json['default_commission_bps'], 500),
       defaultCommissionCentavos: _asInt(json['default_commission_centavos'], 0),
       commissionAppliesToRenewals:
           json['commission_applies_to_renewals'] != false,
