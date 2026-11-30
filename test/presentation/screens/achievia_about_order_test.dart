@@ -20,7 +20,9 @@ void main() {
     );
     final mission = tester.getTopLeft(find.text('Our Purpose & Principles'));
     final legal = tester.getTopLeft(find.text('Legal & Policies'));
+    final social = tester.getTopLeft(find.text('Follow Achievia'));
     expect(logo.dy, lessThan(mission.dy));
     expect(mission.dy, lessThan(legal.dy));
+    expect(legal.dy, lessThan(social.dy));
   });
 }
