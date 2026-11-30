@@ -85,62 +85,106 @@ class SupplementalsContentScreen extends ConsumerWidget {
                 ),
               ),
               Expanded(
-                child: ListView(
-                  key: const ValueKey('supplementals-list'),
-                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 24),
-                  children: [
-                    if (state.shouldShow(SupplementalFilter.mnemonics))
-                      SupplementalSection(
-                        title: 'Mnemonics',
-                        child:
-                            state.mnemonics.isEmpty &&
-                                (state.query.isNotEmpty ||
-                                    state.hasSubjectFilter)
-                            ? MnemonicEmptyState(
-                                searching: state.query.isNotEmpty,
-                                filtering: state.hasSubjectFilter,
-                                onClearSearch: () {
-                                  notifier.searchController.clear();
-                                  notifier.setQuery('');
-                                },
-                                onClearFilter: () =>
-                                    notifier.setSubjectFilter(const {}),
-                              )
-                            : MnemonicGrid(items: state.visibleMnemonics()),
-                      ),
-                    if (state.shouldShow(SupplementalFilter.abbreviations))
-                      SupplementalSection(
-                        title: 'Abbreviations',
-                        child:
-                            state.abbreviations.isEmpty &&
-                                (state.query.isNotEmpty ||
-                                    state.hasSubjectFilter)
-                            ? Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 24,
-                                ),
-                                child: Center(
-                                  child: Text(
-                                    state.hasSubjectFilter
-                                        ? 'No abbreviations for the selected '
-                                              'subjects match your search.'
-                                        : 'No abbreviations match your search.',
-                                    key: const ValueKey('abbreviation-empty'),
-                                    textAlign: TextAlign.center,
+                child: state.filter == SupplementalFilter.abbreviations
+                    ? Padding(
+                        // Match the original supplemental list's inset and
+                        // top spacing while keeping its heading stationary.
+                        padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+                        child: SupplementalSection(
+                          title: 'Abbreviations',
+                          child: Expanded(
+                            child:
+                                state.abbreviations.isEmpty &&
+                                    (state.query.isNotEmpty ||
+                                        state.hasSubjectFilter)
+                                ? Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 24,
+                                    ),
+                                    child: Center(
+                                      child: Text(
+                                        state.hasSubjectFilter
+                                            ? 'No abbreviations for the selected '
+                                                  'subjects match your search.'
+                                            : 'No abbreviations match your search.',
+                                        key: const ValueKey(
+                                          'abbreviation-empty',
+                                        ),
+                                        textAlign: TextAlign.center,
+                                      ),
+                                    ),
+                                  )
+                                : AbbreviationList(
+                                    items: state.abbreviations,
+                                    enableFastNavigation: true,
                                   ),
-                                ),
-                              )
-                            : AbbreviationList(
-                                items: state.visibleAbbreviations(),
+                          ),
+                        ),
+                      )
+                    : ListView(
+                        key: const ValueKey('supplementals-list'),
+                        padding: const EdgeInsets.fromLTRB(14, 10, 14, 24),
+                        children: [
+                          if (state.shouldShow(SupplementalFilter.mnemonics))
+                            SupplementalSection(
+                              title: 'Mnemonics',
+                              child:
+                                  state.mnemonics.isEmpty &&
+                                      (state.query.isNotEmpty ||
+                                          state.hasSubjectFilter)
+                                  ? MnemonicEmptyState(
+                                      searching: state.query.isNotEmpty,
+                                      filtering: state.hasSubjectFilter,
+                                      onClearSearch: () {
+                                        notifier.searchController.clear();
+                                        notifier.setQuery('');
+                                      },
+                                      onClearFilter: () =>
+                                          notifier.setSubjectFilter(const {}),
+                                    )
+                                  : MnemonicGrid(
+                                      items: state.visibleMnemonics(),
+                                    ),
+                            ),
+                          if (state.shouldShow(
+                            SupplementalFilter.abbreviations,
+                          ))
+                            SupplementalSection(
+                              title: 'Abbreviations',
+                              child:
+                                  state.abbreviations.isEmpty &&
+                                      (state.query.isNotEmpty ||
+                                          state.hasSubjectFilter)
+                                  ? Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 24,
+                                      ),
+                                      child: Center(
+                                        child: Text(
+                                          state.hasSubjectFilter
+                                              ? 'No abbreviations for the selected '
+                                                    'subjects match your search.'
+                                              : 'No abbreviations match your search.',
+                                          key: const ValueKey(
+                                            'abbreviation-empty',
+                                          ),
+                                          textAlign: TextAlign.center,
+                                        ),
+                                      ),
+                                    )
+                                  : AbbreviationList(
+                                      items: state.visibleAbbreviations(),
+                                    ),
+                            ),
+                          if (state.shouldShow(SupplementalFilter.procedures))
+                            SupplementalSection(
+                              title: 'Computations',
+                              child: ProcedureGrid(
+                                items: state.visibleProcedures(),
                               ),
+                            ),
+                        ],
                       ),
-                    if (state.shouldShow(SupplementalFilter.procedures))
-                      SupplementalSection(
-                        title: 'Computations',
-                        child: ProcedureGrid(items: state.visibleProcedures()),
-                      ),
-                  ],
-                ),
               ),
             ],
           ),
