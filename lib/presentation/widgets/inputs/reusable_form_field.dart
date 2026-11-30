@@ -13,6 +13,7 @@ class ReusableField extends StatelessWidget {
   final int? minLines;
   final BorderRadius? borderRadius;
   final List<TextInputFormatter>? inputFormatters;
+  final ValueChanged<String>? onChanged;
   const ReusableField({
     super.key,
     this.validator,
@@ -26,6 +27,7 @@ class ReusableField extends StatelessWidget {
     this.minLines,
     this.borderRadius,
     this.inputFormatters,
+    this.onChanged,
   });
 
   @override
@@ -33,6 +35,7 @@ class ReusableField extends StatelessWidget {
     return TextFormField(
       validator: validator,
       controller: controller,
+      onChanged: onChanged,
       inputFormatters: inputFormatters,
       style: const TextStyle(color: Color(0xFF1F2937)),
       obscureText: isObscure ?? false,

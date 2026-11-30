@@ -13,12 +13,24 @@ import 'package:flutter/material.dart';
 import 'package:achievia/presentation/provider/progress/screentime_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:achievia/presentation/widgets/overlays/startup_splash.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Supabase.initialize(url: supabaseUrl, anonKey: supabaseAnon);
-  await configureDependencies();
-  runApp(const ProviderScope(child: MyApp()));
+  runApp(
+    Builder(
+      builder: (context) => MediaQuery.fromView(
+        view: View.of(context),
+        child: StartupSplash(
+          initialize: () async {
+            await Supabase.initialize(url: supabaseUrl, anonKey: supabaseAnon);
+            await configureDependencies();
+          },
+          child: const ProviderScope(child: MyApp()),
+        ),
+      ),
+    ),
+  );
 }
 
 final _messengerKey = GlobalKey<ScaffoldMessengerState>();

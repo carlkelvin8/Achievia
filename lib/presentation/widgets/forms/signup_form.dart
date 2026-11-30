@@ -31,6 +31,7 @@ class _SignupFormState extends ConsumerState<SignupForm> {
   bool _checkingReferral = false;
   String? _referralStatusText;
   bool? _referralValid;
+  int _referralRequest = 0;
 
   final _formKey = GlobalKey<FormState>();
 
@@ -48,6 +49,7 @@ class _SignupFormState extends ConsumerState<SignupForm> {
   }
 
   Future<void> _verifyReferralCode() async {
+    final request = ++_referralRequest;
     final code = ref
         .read(loginFormProvider.notifier)
         .referralCodeController
@@ -66,7 +68,7 @@ class _SignupFormState extends ConsumerState<SignupForm> {
       final res = await ref
           .read(affiliateRepositoryProvider)
           .validateReferralCode(code);
-      if (!mounted) return;
+      if (!mounted || request != _referralRequest) return;
       setState(() {
         _referralValid = res.valid;
         _referralStatusText = res.valid
@@ -76,13 +78,15 @@ class _SignupFormState extends ConsumerState<SignupForm> {
                   : 'Referral code not found.');
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || request != _referralRequest) return;
       setState(() {
         _referralValid = false;
         _referralStatusText = 'Could not verify code right now.';
       });
     } finally {
-      if (mounted) setState(() => _checkingReferral = false);
+      if (mounted && request == _referralRequest) {
+        setState(() => _checkingReferral = false);
+      }
     }
   }
 
@@ -90,6 +94,11 @@ class _SignupFormState extends ConsumerState<SignupForm> {
   Widget build(BuildContext context) {
     final loginNotifier = ref.read(loginFormProvider.notifier);
     final loginState = ref.watch(loginFormProvider);
+    ref.listen(pendingReferralCodeProvider, (_, code) {
+      if (code != null && loginNotifier.referralCodeController.text.isEmpty) {
+        loginNotifier.referralCodeController.text = code;
+      }
+    });
 
     return Form(
       key: _formKey,
@@ -229,6 +238,14 @@ class _SignupFormState extends ConsumerState<SignupForm> {
           ReusableField(
             hintText: 'Referral Code (Optional)',
             controller: loginNotifier.referralCodeController,
+            onChanged: (_) {
+              _referralRequest++;
+              setState(() {
+                _checkingReferral = false;
+                _referralStatusText = null;
+                _referralValid = null;
+              });
+            },
             suffixIcon: TextButton(
               key: const ValueKey('signup-verify-referral'),
               onPressed: _checkingReferral ? null : _verifyReferralCode,

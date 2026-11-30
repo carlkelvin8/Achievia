@@ -80,9 +80,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         await ref
             .read(affiliateRepositoryProvider)
             .applyReferralCode(code, source: source);
-        ref.read(pendingReferralCodeProvider.notifier).clear();
+        if (ref.read(pendingReferralCodeProvider) == code) {
+          ref.read(pendingReferralCodeProvider.notifier).clear();
+        }
+        return true;
       } catch (_) {
-        // Non-fatal: already attributed, already purchased, or invalid code.
+        // Keep the code for a later retry, including after a network failure.
+        return false;
       }
     },
   );
@@ -509,7 +513,8 @@ class _GoRouterRefreshStream extends ChangeNotifier {
   late final StreamSubscription<AuthState> _authSubscription;
   late final StreamSubscription<Uri> _deeplinkSubscription;
   final void Function(String code)? _onReferralCodeCaptured;
-  final Future<void> Function(String code, String source)? _onApplyPendingReferral;
+  final Future<bool> Function(String code, String source)?
+  _onApplyPendingReferral;
   bool _emailConfirmationCallbackReceived = false;
   bool _shouldShowEmailConfirmed = false;
   bool _pendingSignUpFromReferral = false;
@@ -518,7 +523,7 @@ class _GoRouterRefreshStream extends ChangeNotifier {
   _GoRouterRefreshStream(
     Stream<AuthState> stream, {
     void Function(String code)? onReferralCodeCaptured,
-    Future<void> Function(String code, String source)? onApplyPendingReferral,
+    Future<bool> Function(String code, String source)? onApplyPendingReferral,
   }) : _onReferralCodeCaptured = onReferralCodeCaptured,
        _onApplyPendingReferral = onApplyPendingReferral {
     // Supabase reports failed background token refreshes (for example while
@@ -557,8 +562,13 @@ class _GoRouterRefreshStream extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       final saved = prefs.getString(_pendingReferralKey);
-      if (!_isDisposed && saved != null && _referralCodePattern.hasMatch(saved)) {
+      if (!_isDisposed &&
+          saved != null &&
+          _referralCodePattern.hasMatch(saved)) {
         _onReferralCodeCaptured?.call(saved);
+        if (Supabase.instance.client.auth.currentSession != null) {
+          await _applyStoredReferralOnSignIn();
+        }
       }
     } catch (_) {}
   }
@@ -572,11 +582,16 @@ class _GoRouterRefreshStream extends ChangeNotifier {
     _onReferralCodeCaptured?.call(code);
 
     if (Supabase.instance.client.auth.currentSession != null) {
-      await _onApplyPendingReferral?.call(code, source);
-      try {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.remove(_pendingReferralKey);
-      } catch (_) {}
+      final applied =
+          await _onApplyPendingReferral?.call(code, source) ?? false;
+      if (applied) {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          if (prefs.getString(_pendingReferralKey) == code) {
+            await prefs.remove(_pendingReferralKey);
+          }
+        } catch (_) {}
+      }
     } else {
       _pendingSignUpFromReferral = true;
       notifyListeners();
@@ -599,8 +614,11 @@ class _GoRouterRefreshStream extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       final saved = prefs.getString(_pendingReferralKey);
       if (saved != null && _referralCodePattern.hasMatch(saved)) {
-        await _onApplyPendingReferral?.call(saved, 'oauth');
-        await prefs.remove(_pendingReferralKey);
+        final applied =
+            await _onApplyPendingReferral?.call(saved, 'oauth') ?? false;
+        if (applied && prefs.getString(_pendingReferralKey) == saved) {
+          await prefs.remove(_pendingReferralKey);
+        }
       }
     } catch (_) {}
   }

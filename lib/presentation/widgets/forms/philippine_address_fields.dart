@@ -39,6 +39,7 @@ class _PhilippineAddressFieldsState extends State<PhilippineAddressFields> {
   bool _loadingCities = false;
   bool _loadingBarangays = false;
   String? _error;
+  final Map<String, int> _loadGenerations = {};
   TextEditingController? _cityInput;
   TextEditingController? _barangayInput;
 
@@ -47,37 +48,61 @@ class _PhilippineAddressFieldsState extends State<PhilippineAddressFields> {
     super.initState();
     _load('/provinces/', (items) {
       _provinces = items;
-    });
+    }, requestKey: 'provinces');
   }
 
-  Future<void> _load(String url, void Function(List<_PsgcPlace>) save) async {
+  Future<void> _load(
+    String url,
+    void Function(List<_PsgcPlace>) save, {
+    required String requestKey,
+  }) async {
+    final generation = (_loadGenerations[requestKey] ?? 0) + 1;
+    _loadGenerations[requestKey] = generation;
     setState(() {
       _error = null;
-      if (url.endsWith('/provinces/')) _loadingProvinces = true;
+      switch (requestKey) {
+        case 'provinces':
+          _loadingProvinces = true;
+        case 'cities':
+          _loadingCities = true;
+        case 'barangays':
+          _loadingBarangays = true;
+      }
     });
     try {
       final response = await http
           .get(Uri.parse('$_base$url'))
           .timeout(const Duration(seconds: 15));
-      if (response.statusCode != 200)
+      if (response.statusCode != 200) {
         throw Exception('Location service unavailable');
+      }
       final data = jsonDecode(response.body) as List<dynamic>;
       final items = data
           .map((row) => _PsgcPlace.fromJson(row as Map<String, dynamic>))
           .toList();
-      if (!mounted) return;
+      if (!mounted || _loadGenerations[requestKey] != generation) return;
       setState(() {
         save(items);
-        _loadingProvinces = false;
-        _loadingCities = false;
-        _loadingBarangays = false;
+        switch (requestKey) {
+          case 'provinces':
+            _loadingProvinces = false;
+          case 'cities':
+            _loadingCities = false;
+          case 'barangays':
+            _loadingBarangays = false;
+        }
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || _loadGenerations[requestKey] != generation) return;
       setState(() {
-        _loadingProvinces = false;
-        _loadingCities = false;
-        _loadingBarangays = false;
+        switch (requestKey) {
+          case 'provinces':
+            _loadingProvinces = false;
+          case 'cities':
+            _loadingCities = false;
+          case 'barangays':
+            _loadingBarangays = false;
+        }
         _error =
             'Could not load Philippine locations. Check your connection and retry.';
       });
@@ -92,6 +117,18 @@ class _PhilippineAddressFieldsState extends State<PhilippineAddressFields> {
     ].where((part) => part.trim().isNotEmpty).join(', ');
   }
 
+  void _invalidateLoads(String requestKey) {
+    _loadGenerations[requestKey] = (_loadGenerations[requestKey] ?? 0) + 1;
+    switch (requestKey) {
+      case 'provinces':
+        _loadingProvinces = false;
+      case 'cities':
+        _loadingCities = false;
+      case 'barangays':
+        _loadingBarangays = false;
+    }
+  }
+
   Future<void> _selectProvince(_PsgcPlace value) async {
     _province.text = value.name;
     _provinceCode = value.code;
@@ -100,11 +137,12 @@ class _PhilippineAddressFieldsState extends State<PhilippineAddressFields> {
     _cityCode = null;
     _cities = [];
     _barangays = [];
+    _invalidateLoads('barangays');
     _syncAddress();
     setState(() => _loadingCities = true);
     await _load('/provinces/${value.code}/cities-municipalities/', (items) {
       _cities = items;
-    });
+    }, requestKey: 'cities');
   }
 
   Future<void> _selectCity(_PsgcPlace value) async {
@@ -112,11 +150,12 @@ class _PhilippineAddressFieldsState extends State<PhilippineAddressFields> {
     _cityCode = value.code;
     _barangay.clear();
     _barangays = [];
+    _invalidateLoads('barangays');
     _syncAddress();
     setState(() => _loadingBarangays = true);
     await _load('/cities-municipalities/${value.code}/barangays/', (items) {
       _barangays = items;
-    });
+    }, requestKey: 'barangays');
   }
 
   Widget _field(
@@ -147,8 +186,9 @@ class _PhilippineAddressFieldsState extends State<PhilippineAddressFields> {
               _barangayInput = textController;
           }
           if (controller.text.isNotEmpty &&
-              textController.text != controller.text)
+              textController.text != controller.text) {
             textController.text = controller.text;
+          }
           return TextFormField(
             controller: textController,
             focusNode: focusNode,
@@ -187,11 +227,14 @@ class _PhilippineAddressFieldsState extends State<PhilippineAddressFields> {
                 _barangayInput?.clear();
                 _cities = [];
                 _barangays = [];
+                _invalidateLoads('cities');
+                _invalidateLoads('barangays');
               } else if (changed && label == 'City/Municipality') {
                 _cityCode = null;
                 _barangay.clear();
                 _barangayInput?.clear();
                 _barangays = [];
+                _invalidateLoads('barangays');
               }
               _syncAddress();
               if (changed && label != 'Barangay') setState(() {});
@@ -275,19 +318,23 @@ class _PhilippineAddressFieldsState extends State<PhilippineAddressFields> {
               if (_provinceCode == null) {
                 _load('/provinces/', (items) {
                   _provinces = items;
-                });
+                }, requestKey: 'provinces');
               } else if (_cityCode == null) {
-                _load('/provinces/${_provinceCode!}/cities-municipalities/', (
-                  items,
-                ) {
-                  _cities = items;
-                });
+                _load(
+                  '/provinces/${_provinceCode!}/cities-municipalities/',
+                  (items) {
+                    _cities = items;
+                  },
+                  requestKey: 'cities',
+                );
               } else {
-                _load('/cities-municipalities/${_cityCode!}/barangays/', (
-                  items,
-                ) {
-                  _barangays = items;
-                });
+                _load(
+                  '/cities-municipalities/${_cityCode!}/barangays/',
+                  (items) {
+                    _barangays = items;
+                  },
+                  requestKey: 'barangays',
+                );
               }
             },
             child: const Text('Retry'),

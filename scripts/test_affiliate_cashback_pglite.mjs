@@ -16,6 +16,8 @@ const ADMIN = '00000000-0000-0000-0000-000000000001';
 const USER_A = '00000000-0000-0000-0000-000000000002'; // Affiliate
 const USER_B = '00000000-0000-0000-0000-000000000003'; // Referred buyer
 const USER_C = '00000000-0000-0000-0000-000000000004'; // Unrelated / OAuth buyer
+const USER_D = '00000000-0000-0000-0000-000000000005';
+const USER_E = '00000000-0000-0000-0000-000000000006';
 
 const db = new PGlite();
 
@@ -30,7 +32,8 @@ create role service_role nologin;
 create table auth.users (
   id uuid primary key,
   email text,
-  raw_user_meta_data jsonb default '{}'::jsonb
+  raw_user_meta_data jsonb default '{}'::jsonb,
+  raw_app_meta_data jsonb default '{"provider":"google"}'::jsonb
 );
 create function auth.uid() returns uuid language sql stable as $$
   select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid;
@@ -74,6 +77,7 @@ await db.exec(read('supabase/migrations/20261129130000_payment_revocations.sql')
 const affiliateMigration = read('supabase/migrations/20261130000000_affiliate_cashback_system.sql');
 await db.exec(affiliateMigration);
 await db.exec(affiliateMigration); // Verify idempotent re-run!
+await db.exec(read('supabase/migrations/20261130010000_fix_reward_and_signup_logic.sql'));
 await db.exec(`
   drop trigger if exists on_auth_user_created on auth.users;
   create trigger on_auth_user_created
@@ -113,6 +117,28 @@ async function fails(promise, fragment) {
     return;
   }
   assert.fail(`Expected failure containing "${fragment}"`);
+}
+
+// The forward migration validates email signup and keeps profile data.
+{
+  await fails(db.exec(`insert into auth.users (id, email, raw_app_meta_data, raw_user_meta_data)
+    values ('${USER_E}', 'young@achievia.test', '{"provider":"email"}', '{"birth_date":"2099-01-01"}')`), 'must_be_at_least_18');
+  await db.exec(`insert into auth.users (id, email, raw_app_meta_data, raw_user_meta_data)
+    values ('${USER_E}', 'adult@achievia.test', '{"provider":"email"}', '{"birth_date":"2000-01-01","full_address":"Sample address"}')`);
+  const profile = (await db.query(`select age, full_address from public.profiles where id = '${USER_E}'`)).rows[0];
+  assert.ok(profile.age >= 18);
+  assert.equal(profile.full_address, 'Sample address');
+  ok('email signup validates age and saves profile address');
+
+  const order = (await db.query(`insert into public.payment_orders (user_id, plan_code, kind, amount_centavos, duration_months, mode, provider, checkout_session_id)
+    values ('${USER_E}', 'sub_3m', 'subscription', 59900, 3, 'test', 'paymongo', 'cs_early') returning id`)).rows[0].id;
+  const refund = await db.query(`select public.record_payment_revocation('evt_early', 'payment.refunded', false, 'pay_early', 'ref_early', 59900, 'PHP', now())->>'outcome' as outcome`);
+  assert.equal(refund.rows[0].outcome, 'pending_payment_match');
+  const paid = await db.query(`select public.fulfill_payment('evt_paid_late', 'checkout_session.payment.paid', false, 'cs_early', '${order}', 'pay_early', 59900, 'PHP', 'paid', 'gcash')->>'outcome' as outcome`);
+  assert.equal(paid.rows[0].outcome, 'revoked_before_fulfillment');
+  assert.equal((await db.query(`select count(*)::int as n from public.subscription_grants where order_id = '${order}'`)).rows[0].n, 0);
+  assert.equal((await db.query(`select count(*)::int as n from public.cashback_transactions where order_id = '${order}'`)).rows[0].n, 0);
+  ok('refund received before payment does not grant access or cashback');
 }
 
 // 1. Production safety: programs disabled by default
@@ -332,11 +358,28 @@ let ord1;
   const wA = (await as('authenticated', USER_A, `select public.get_my_wallet_summary() as w`))[0].w;
   assert.equal(wA.outstanding_liability_centavos, 0);
   assert.equal(wA.available_affiliate_centavos, 11990);
+  assert.equal(wA.lifetime_affiliate_centavos, 16990);
 
   const recon = (await as('authenticated', ADMIN, `select public.admin_reconciliation_summary() as r`))[0].r;
   assert.equal(recon.wallet_available_affiliate_centavos, 11990);
   assert.equal(recon.wallet_outstanding_liability_centavos, 0);
   ok('automatic liability offset on settlement and admin reconciliation verified');
+
+  // A zero-day commission can also offset debt without reducing earned totals.
+  await db.exec(`
+    update public.program_settings set commission_holding_days = 0 where id = 1;
+    update public.user_wallets set outstanding_liability_centavos = 5000 where user_id = '${USER_A}';
+    insert into auth.users (id, email, raw_user_meta_data)
+    values ('${USER_D}', 'd@achievia.test', '{"username":"user_d","referral_code":"${refCode}"}'::jsonb);
+  `);
+  const ord3 = (await db.query(`select (public.create_payment_order('${USER_D}', 'sub_3m', 'test')).id as id`)).rows[0].id;
+  await db.query(`select public.attach_checkout_session('${ord3}', 'cs_d1', 'https://mock.test/cs_d1')`);
+  await db.query(`select public.fulfill_payment('evt_d1', 'checkout_session.payment.paid', false, 'cs_d1', '${ord3}', 'pay_d1', 59900, 'PHP', 'paid', 'gcash')`);
+  const immediate = (await as('authenticated', USER_A, `select public.get_my_wallet_summary() as w`))[0].w;
+  assert.equal(immediate.outstanding_liability_centavos, 0);
+  assert.equal(immediate.available_affiliate_centavos, 12980);
+  assert.equal(immediate.lifetime_affiliate_centavos, 22980);
+  ok('immediate commission pays liability without reducing lifetime earnings');
 
   // Rollback verification
   await db.exec(read('supabase/reconciliation/rollback_affiliate_cashback_20261130.sql'));
