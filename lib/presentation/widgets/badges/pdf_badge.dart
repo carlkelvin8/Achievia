@@ -4,12 +4,14 @@ class PdfBadge extends StatefulWidget {
   final String text;
   final String tabType;
   final String? imageUrl;
+  final String? imageAsset;
   final VoidCallback? callback;
   const PdfBadge({
     super.key,
     required this.text,
     required this.tabType,
     this.imageUrl,
+    this.imageAsset,
     this.callback,
   });
 
@@ -57,7 +59,19 @@ class _PdfBadgeState extends State<PdfBadge> {
               flex: 2,
               child: FittedBox(
                 fit: BoxFit.scaleDown,
-                child: widget.imageUrl != null
+                child: widget.imageAsset != null
+                    ? Image.asset(
+                        widget.imageAsset!,
+                        width: 60,
+                        height: 60,
+                        fit: BoxFit.contain,
+                        errorBuilder: (context, error, stackTrace) => Icon(
+                          Icons.picture_as_pdf,
+                          size: 60,
+                          color: themeColor.primary,
+                        ),
+                      )
+                    : widget.imageUrl != null
                     ? Image.network(
                         widget.imageUrl!,
                         width: 60,
