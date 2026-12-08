@@ -55,7 +55,7 @@ Uint8List _watermarkAndEncrypt(Map<String, Object> arguments) {
         watermark,
         font,
         brush: PdfSolidBrush(PdfColor(90, 90, 90)),
-        bounds: Rect.fromLTWH(12, size.height - 44, size.width - 24, 18),
+        bounds: Rect.fromLTWH(12, size.height - 80, size.width - 24, 18),
         format: format,
       );
     }
