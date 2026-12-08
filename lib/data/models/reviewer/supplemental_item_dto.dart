@@ -70,6 +70,11 @@ class SupplementalItemDto {
 
   PdfEntity? toProcedure() {
     if (kind != 'procedure') return null;
-    return PdfEntity(text: title, content: content, fileUrl: fileUrl);
+    return PdfEntity(
+      text: title,
+      content: content,
+      fileUrl: fileUrl,
+      subjectId: subjectId,
+    );
   }
 }

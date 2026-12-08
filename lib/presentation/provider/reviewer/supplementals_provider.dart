@@ -65,6 +65,7 @@ class SupplementalsNotifier extends AsyncNotifier<SupplementalsViewState> {
   List<MedicalAbbreviation> _allAbbreviations = const [];
   List<PdfEntity> _allProcedures = const [];
   List<SupplementalSubject> _subjects = const [];
+  Map<int, String> _procedureSubjectTitles = const {};
 
   @override
   Future<SupplementalsViewState> build() async {
@@ -157,15 +158,22 @@ class SupplementalsNotifier extends AsyncNotifier<SupplementalsViewState> {
         if (item.subjectId != null) item.subjectId!,
     };
     try {
-      final titles = await sl<SupplementalUseCase>().getSubjectTitles(ids);
+      final useCase = sl<SupplementalUseCase>();
+      final titles = await useCase.getSubjectTitles(ids);
       _subjects = subjectsForMnemonics(
         mnemonics: _allMnemonics,
         abbreviations: _allAbbreviations,
         titlesById: titles,
       );
+      final procedureIds = _allProcedures
+          .map((item) => item.subjectId)
+          .whereType<int>()
+          .toSet();
+      _procedureSubjectTitles = await useCase.getSubjectTitles(procedureIds);
     } catch (error) {
       debugPrint('Supplementals: subject names unavailable: $error');
       _subjects = const [];
+      _procedureSubjectTitles = const {};
     }
   }
 
@@ -208,7 +216,16 @@ class SupplementalsNotifier extends AsyncNotifier<SupplementalsViewState> {
       ),
       procedures: _allProcedures
           .where(
-            (item) => InlineHtml.plain(item.text).toLowerCase().contains(query),
+            (item) => InlineHtml.plain(
+              _procedureSubjectTitles[item.subjectId] ?? item.text,
+            ).toLowerCase().contains(query),
+          )
+          .map(
+            (item) => item.copyWith(
+              subjectTitle: item.subjectId == null
+                  ? null
+                  : _procedureSubjectTitles[item.subjectId],
+            ),
           )
           .toList(),
     );
