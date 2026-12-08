@@ -4,6 +4,7 @@ import 'package:achievia/data/data_source/chat/chat_remote_datasource.dart';
 import 'package:achievia/domain/entities/api/chat/chat_conversation_entity.dart';
 import 'package:achievia/domain/entities/api/chat/chat_message_entity.dart';
 import 'package:achievia/domain/entities/api/chat/chat_person_entity.dart';
+import 'package:achievia/domain/entities/api/chat/chat_report_reason.dart';
 import 'package:achievia/domain/entities/api/chat/chat_typing_event_entity.dart';
 import 'package:achievia/domain/repository/chat/chat_repository.dart';
 import 'package:injectable/injectable.dart';
@@ -14,6 +15,15 @@ class ChatRepositoryImpl implements ChatRepository {
   final ChatDataSource datasource;
 
   ChatRepositoryImpl(this.datasource);
+
+  @override
+  Stream<ChatMessageEntity?> subscribeToInbox() =>
+      datasource.subscribeToInbox().map((dto) => dto?.toEntity());
+  @override
+  Future<Map<String, int>> getUnreadCounts() => datasource.getUnreadCounts();
+  @override
+  Future<void> markRead(String conversationId, String messageId) =>
+      datasource.markRead(conversationId, messageId);
 
   @override
   Future<List<ChatConversationEntity>> getConversations() async {
@@ -34,6 +44,15 @@ class ChatRepositoryImpl implements ChatRepository {
   }
 
   @override
+  Future<List<ChatPersonEntity>> listPeople({
+    int limit = 50,
+    int offset = 0,
+  }) async {
+    final dtos = await datasource.listPeople(limit: limit, offset: offset);
+    return dtos.map((dto) => dto.toEntity()).toList();
+  }
+
+  @override
   Future<ChatConversationEntity> startDirectConversation(
     String profileId,
   ) async {
@@ -44,16 +63,24 @@ class ChatRepositoryImpl implements ChatRepository {
   @override
   Future<ChatMessageEntity> sendMessage(
     String conversationId,
-    String body,
-  ) async {
-    final dto = await datasource.sendMessage(conversationId, body);
+    String body, {
+    String? messageId,
+  }) async {
+    final dto = await datasource.sendMessage(
+      conversationId,
+      body,
+      messageId: messageId,
+    );
     return dto.toEntity();
   }
 
   @override
-  Stream<ChatMessageEntity> subscribeToMessages(String conversationId) {
+  Stream<ChatMessageEntity> subscribeToMessages(
+    String conversationId, {
+    void Function()? onSynchronize,
+  }) {
     return datasource
-        .subscribeToMessages(conversationId)
+        .subscribeToMessages(conversationId, onSynchronize: onSynchronize)
         .map((dto) => dto.toEntity());
   }
 
@@ -67,5 +94,30 @@ class ChatRepositoryImpl implements ChatRepository {
     String conversationId,
   ) {
     return datasource.subscribeToTypingIndicators(conversationId);
+  }
+
+  @override
+  Future<bool> isOtherPersonBlocked(String conversationId) {
+    return datasource.isOtherPersonBlocked(conversationId);
+  }
+
+  @override
+  Future<void> setOtherPersonBlocked(String conversationId, bool blocked) {
+    return datasource.setOtherPersonBlocked(conversationId, blocked);
+  }
+
+  @override
+  Future<void> reportChat(
+    String conversationId,
+    ChatReportReason reason, {
+    String? details,
+    String? messageId,
+  }) {
+    return datasource.reportChat(
+      conversationId,
+      reason,
+      details: details,
+      messageId: messageId,
+    );
   }
 }

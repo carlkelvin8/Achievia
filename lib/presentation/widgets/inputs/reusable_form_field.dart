@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 class ReusableField extends StatelessWidget {
   final FormFieldValidator? validator;
@@ -11,6 +12,8 @@ class ReusableField extends StatelessWidget {
   final int? maxLines;
   final int? minLines;
   final BorderRadius? borderRadius;
+  final List<TextInputFormatter>? inputFormatters;
+  final ValueChanged<String>? onChanged;
   const ReusableField({
     super.key,
     this.validator,
@@ -23,6 +26,8 @@ class ReusableField extends StatelessWidget {
     this.maxLines = 1,
     this.minLines,
     this.borderRadius,
+    this.inputFormatters,
+    this.onChanged,
   });
 
   @override
@@ -30,6 +35,9 @@ class ReusableField extends StatelessWidget {
     return TextFormField(
       validator: validator,
       controller: controller,
+      onChanged: onChanged,
+      inputFormatters: inputFormatters,
+      style: const TextStyle(color: Color(0xFF1F2937)),
       obscureText: isObscure ?? false,
       maxLines: maxLines,
       minLines: minLines,
@@ -40,7 +48,7 @@ class ReusableField extends StatelessWidget {
         prefixIcon: prefix,
         hintText: hintText,
         errorText: errorText,
-        hintStyle: TextStyle(color: Colors.grey),
+        hintStyle: const TextStyle(color: Color(0xFF667085)),
 
         focusedErrorBorder: OutlineInputBorder(
           borderSide: BorderSide(color: Color.fromARGB(255, 248, 17, 0)),
@@ -61,8 +69,9 @@ class ReusableField extends StatelessWidget {
                 borderSide: BorderSide(color: Color.fromARGB(255, 248, 17, 0)),
               )
             : OutlineInputBorder(
-              borderRadius: borderRadius ?? BorderRadius.all(Radius.circular(0)),
-                borderSide: BorderSide(color: Colors.black, ),
+                borderRadius:
+                    borderRadius ?? BorderRadius.all(Radius.circular(0)),
+                borderSide: BorderSide(color: Colors.black),
               ),
       ),
     );

@@ -6,7 +6,15 @@ class ChatBubble extends StatelessWidget {
   final ChatMessageEntity message;
   final bool isMine;
 
-  const ChatBubble({super.key, required this.message, required this.isMine});
+  /// Long-press action on someone else's message.
+  final VoidCallback? onLongPress;
+
+  const ChatBubble({
+    super.key,
+    required this.message,
+    required this.isMine,
+    this.onLongPress,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -20,39 +28,42 @@ class ChatBubble extends StatelessWidget {
         constraints: BoxConstraints(
           maxWidth: MediaQuery.sizeOf(context).width * 0.74,
         ),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: isMine
-                ? colorScheme.primary
-                : colorScheme.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  message.body,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: isMine
-                        ? colorScheme.onPrimary
-                        : colorScheme.onSurfaceVariant,
+        child: GestureDetector(
+          onLongPress: onLongPress,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: isMine
+                  ? colorScheme.primary
+                  : colorScheme.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    message.body,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: isMine
+                          ? colorScheme.onPrimary
+                          : colorScheme.onSurfaceVariant,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  time,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color:
-                        (isMine
-                                ? colorScheme.onPrimary
-                                : colorScheme.onSurfaceVariant)
-                            .withValues(alpha: 0.72),
+                  const SizedBox(height: 4),
+                  Text(
+                    time,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color:
+                          (isMine
+                                  ? colorScheme.onPrimary
+                                  : colorScheme.onSurfaceVariant)
+                              .withValues(alpha: 0.72),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

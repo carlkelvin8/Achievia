@@ -21,6 +21,9 @@ class UserRepositoryImpl implements UserRepository {
   }
 
   @override
+  Future<bool> signInWithGoogle() => datasource.signInWithGoogle();
+
+  @override
   Future<UserEntity> getProfile(String token) async {
     final data = await datasource.getProfile(token);
     return data.toEntity();

@@ -37,6 +37,12 @@ class UserDto {
   final String? purpose;
   @JsonKey(name: 'date_of_examination')
   final DateTime? dateOfExamination;
+  @JsonKey(name: 'birth_date')
+  final String? birthDate;
+  @JsonKey(name: 'full_address')
+  final String? fullAddress;
+  @JsonKey(name: 'referral_code')
+  final String? referralCode;
   UserDto({
     this.id,
     this.firstName,
@@ -58,6 +64,9 @@ class UserDto {
     this.university,
     this.purpose,
     this.dateOfExamination,
+    this.birthDate,
+    this.fullAddress,
+    this.referralCode,
   });
 
   Map<String, dynamic> toJson() => _$UserDtoToJson(this);
@@ -81,6 +90,9 @@ class UserDto {
     university: entity.university,
     purpose: entity.purpose,
     dateOfExamination: entity.dateOfExamination,
+    birthDate: entity.birthDate,
+    fullAddress: entity.fullAddress,
+    referralCode: entity.referralCode,
   );
 
   UserEntity toEntity() => UserEntity(
@@ -100,5 +112,7 @@ class UserDto {
     university: university,
     purpose: purpose,
     dateOfExamination: dateOfExamination,
+    birthDate: birthDate,
+    fullAddress: fullAddress,
   );
 }

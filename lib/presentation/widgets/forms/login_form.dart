@@ -101,10 +101,20 @@ class _LoginFormState extends ConsumerState<LoginForm> {
           const AuthDivider(),
           const SizedBox(height: 16),
           GoogleSignInButton(
-            onPressed: () {
+            onPressed: () async {
+              final started = await loginNotifier.signInWithGoogle();
+              if (!context.mounted) return;
+              if (!started) {
+                AppToast.showError(
+                  context,
+                  ref.read(loginFormProvider).errorMessage ??
+                      'Unable to start Google sign in.',
+                );
+                return;
+              }
               AppToast.showInfo(
                 context,
-                'Google sign in is a design preview.',
+                'Finish signing in with Google in your browser.',
               );
             },
           ),
@@ -113,7 +123,7 @@ class _LoginFormState extends ConsumerState<LoginForm> {
             onTap: () {
               context.push(RouteConstants.signUp);
             },
-            text: "Dont't have an account?  ",
+            text: "Don't have an account?  ",
             gesture: 'Register',
           ),
         ],
