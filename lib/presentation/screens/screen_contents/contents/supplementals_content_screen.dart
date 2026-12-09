@@ -9,6 +9,21 @@ import 'package:achievia/presentation/widgets/supplementals/supplemental_search_
 import 'package:achievia/presentation/widgets/supplementals/supplemental_section.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+const _mnemonicSuggestionUrl = 'https://forms.gle/BQ7YmdUUDPW4GZcB9';
+
+Future<void> _openMnemonicSuggestionForm(BuildContext context) async {
+  final opened = await launchUrl(
+    Uri.parse(_mnemonicSuggestionUrl),
+    mode: LaunchMode.externalApplication,
+  );
+  if (!opened && context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Unable to open the suggestion form.')),
+    );
+  }
+}
 
 class SupplementalsContentScreen extends ConsumerWidget {
   const SupplementalsContentScreen({super.key});
@@ -128,6 +143,13 @@ class SupplementalsContentScreen extends ConsumerWidget {
                           if (state.shouldShow(SupplementalFilter.mnemonics))
                             SupplementalSection(
                               title: 'Mnemonics',
+                              trailing: IconButton(
+                                key: const ValueKey('suggest-mnemonic'),
+                                tooltip: 'Suggest a mnemonic',
+                                onPressed: () =>
+                                    _openMnemonicSuggestionForm(context),
+                                icon: const Icon(Icons.add_circle_outline),
+                              ),
                               child:
                                   state.mnemonics.isEmpty &&
                                       (state.query.isNotEmpty ||

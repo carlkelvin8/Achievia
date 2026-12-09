@@ -1,9 +1,12 @@
 import 'dart:async';
 
+import 'package:achievia/core/constants/subject_icons.dart';
 import 'package:achievia/core/constants/routers/route_constants.dart';
 import 'package:achievia/core/utils/module_file_access.dart';
+import 'package:achievia/core/utils/personalized_pdf_download.dart';
 import 'package:achievia/presentation/provider/billing/billing_provider.dart';
 import 'package:achievia/core/constants/app_paddings.dart';
+import 'package:achievia/presentation/provider/profile/profile_provider.dart';
 import 'package:achievia/presentation/provider/reviewer/module_provider.dart';
 import 'package:achievia/presentation/widgets/badges/pdf_badge.dart';
 import 'package:flutter/material.dart';
@@ -111,6 +114,7 @@ class _MotherNotesContentState extends ConsumerState<MotherNotesContent>
               uri: uri,
               title: title,
               refreshUri: () => _fileUri(moduleId),
+              downloadPdf: () => _downloadProtectedCopy(moduleId, title),
             ),
           ),
         );
@@ -135,6 +139,15 @@ class _MotherNotesContentState extends ConsumerState<MotherNotesContent>
     if (mounted && failure != null) {
       await _showFileError(failure, moduleId, title);
     }
+  }
+
+  Future<String> _downloadProtectedCopy(int moduleId, String title) async {
+    final profile = await ref.read(profileProvider.future);
+    return downloadPersonalizedPdf(
+      sourceUri: await _fileUri(moduleId),
+      title: title,
+      fullName: profile.fullName,
+    );
   }
 
   Future<Uri> _fileUri(int moduleId) async {
@@ -314,6 +327,19 @@ class _MotherNotesContentState extends ConsumerState<MotherNotesContent>
             return Column(
               children: [
                 if (_openingFile) const LinearProgressIndicator(),
+                Card(
+                  margin: const EdgeInsets.fromLTRB(4, 0, 4, 10),
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                    child: Row(
+                      children: [
+                        Icon(Icons.lock_outline, size: 18),
+                        SizedBox(width: 8),
+                        Expanded(child: Text('PDF password: RMT-YYYYMMDD')),
+                      ],
+                    ),
+                  ),
+                ),
                 Expanded(
                   child: GridView.builder(
                     controller: _scrollController,
@@ -340,10 +366,13 @@ class _MotherNotesContentState extends ConsumerState<MotherNotesContent>
                       }
 
                       final module = modulesState.items[index];
-                      if (module.image == null) {
+                      final icon = subjectIconAsset(module.title);
+                      final moduleImage = module.image;
+                      if (icon != null || moduleImage == null) {
                         return PdfBadge(
                           tabType: 'mother notes',
                           text: module.title,
+                          imageAsset: icon,
                           callback: () => _openFile(module.id, module.title),
                         );
                       }

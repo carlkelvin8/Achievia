@@ -114,16 +114,7 @@ class ProfileRemoteDatasource implements ProfileDataSource {
 
   /// Columns a student may edit on their own profile (the database grants
   /// update on these only; see 20261001000000_production_security.sql).
-  static const editableDetailColumns = {
-    'first_name',
-    'middle_name',
-    'last_name',
-    'username',
-    'university',
-    'age',
-    'bio',
-    'profile_image',
-  };
+  static const editableDetailColumns = {'profile_image'};
 
   static const _avatarBucket = 'avatars';
 

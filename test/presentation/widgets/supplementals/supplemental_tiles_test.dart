@@ -4,6 +4,7 @@ import 'package:achievia/domain/entities/widgets/pdf_entity.dart';
 import 'package:achievia/presentation/widgets/supplementals/abbreviation_list.dart';
 import 'package:achievia/presentation/widgets/supplementals/mnemonic_grid.dart';
 import 'package:achievia/presentation/widgets/supplementals/procedure_grid.dart';
+import 'package:achievia/presentation/screens/screen_contents/contents/module_pdf_preview_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:achievia/data/models/reviewer/supplemental_item_dto.dart';
@@ -105,14 +106,17 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('procedure tiles are tappable across the whole tile', (
+  testWidgets('procedure tiles open their PDF preview directly', (
     tester,
   ) async {
     await pumpBody(
       tester,
       ProcedureGrid(
         items: [
-          PdfEntity(text: 'Wound care protocol', fileUrl: 'invalid-file'),
+          PdfEntity(
+            text: 'Wound care protocol',
+            fileUrl: 'https://example.test/wound-care.pdf',
+          ),
         ],
       ),
     );
@@ -124,15 +128,14 @@ void main() {
     expect(wellBox.size.contains(wellBox.globalToLocal(captionCenter)), isTrue);
 
     await tester.tap(find.text('Wound care protocol'));
-    await tester.pumpAndSettle();
-    expect(find.byType(SupplementalDetailScreen), findsOneWidget);
-    expect(find.text('Open file'), findsOneWidget);
-    await tester.tap(find.text('Open file'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byType(ModulePdfPreviewScreen), findsOneWidget);
     expect(
-      find.text('Unable to open this file. Please try again.'),
+      find.byTooltip('Download protected PDF for offline access'),
       findsOneWidget,
     );
+    expect(find.text('Open file'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

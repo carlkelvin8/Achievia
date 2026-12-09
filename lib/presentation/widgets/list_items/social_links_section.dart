@@ -70,7 +70,7 @@ class _SocialProfile {
   final String title;
   final String subtitle;
   final String semanticsLabel;
-  final IconData icon;
+  final FaIconData icon;
   final Uri uri;
 
   const _SocialProfile({
